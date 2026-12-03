@@ -138,7 +138,7 @@ export function renderArticle(req, url, slug) {
     } else if (agent?.invalid) {
       status = 401;
       preview();
-      notice = paywallBox('Unknown agent key', 'Check the key in your AgentPay owner dashboard.');
+      notice = paywallBox('Unknown agent key', 'Check the key your owner gave you.');
     } else {
       status = 402;
       preview();

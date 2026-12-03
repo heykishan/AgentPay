@@ -1,0 +1,41 @@
+# Netlify deploy. The dashboards are static files in public/. The API, the blog and agent discovery run in
+# one function (netlify/functions/agentpay.mjs), which claims its own paths. No build step.
+
+[build]
+  publish = "public"
+  command = "echo 'No build step'"
+
+[build.environment]
+  # Functions run on the build's Node version. node:sqlite needs 22.13+.
+  NODE_VERSION = "22"
+
+[functions]
+  # Read at runtime by src/seed.js to load the articles.
+  included_files = ["content/**"]
+
+# Same URLs as the local server (server.js).
+[[redirects]]
+  from = "/"
+  to = "/creator"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/creator"
+  to = "/creator.html"
+  status = 200
+
+[[redirects]]
+  from = "/owner"
+  to = "/owner.html"
+  status = 200
+
+[[redirects]]
+  from = "/receipt/*"
+  to = "/receipt.html"
+  status = 200
+
+[[redirects]]
+  from = "/static/*"
+  to = "/:splat"
+  status = 200

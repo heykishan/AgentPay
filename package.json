@@ -12,5 +12,8 @@
     "dev": "node --watch --disable-warning=ExperimentalWarning server.js",
     "reset": "node --disable-warning=ExperimentalWarning scripts/reset.js",
     "agent": "node --disable-warning=ExperimentalWarning scripts/demo-agent.js"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
   }
 }

@@ -49,10 +49,11 @@ export function composeAnswer(question, sources) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function runSimAgent({ baseUrl, apiKey, question, onStep = () => {}, paceMs = 0, maxPreviews = 5, maxReads = 3, maxCites = 2 }) {
+// `fetch` can be swapped for an in-process handler, so the server can run the agent without calling itself over the network.
+export async function runSimAgent({ baseUrl, apiKey, question, onStep = () => {}, paceMs = 0, maxPreviews = 5, maxReads = 3, maxCites = 2, fetch = globalThis.fetch }) {
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'User-Agent': 'AgentPay-SimAgent/0.1' };
   const call = async (method, path, body, extra = {}) => {
-    const res = await fetch(baseUrl + path, { method, headers: { ...headers, ...extra }, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(baseUrl + path,{ method, headers: { ...headers, ...extra }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: await res.json().catch(() => ({})) };
   };
   const step = async (s) => {

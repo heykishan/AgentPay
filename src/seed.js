@@ -19,8 +19,12 @@ export function syncArticles() {
     const slug = meta.slug || f.replace(/\.md$/, '');
     if (!meta.title || !body) continue;
     const row = [meta.title, meta.author || 'Chennai Geo Lab', meta.date || '2026-01-01', meta.tags || '', meta.kind === 'dataset' ? 'dataset' : 'article', meta.summary || '', body];
-    if (one('SELECT id FROM articles WHERE slug = ?', slug)) {
-      run('UPDATE articles SET title = ?, author = ?, published = ?, tags = ?, kind = ?, summary = ?, body = ? WHERE slug = ?', ...row, slug);
+    const cur = one('SELECT title, author, published, tags, kind, summary, body FROM articles WHERE slug = ?', slug);
+    if (cur) {
+      // Only write when something changed, so a boot with unchanged content stays read-only (serverless skips the save).
+      if (Object.values(cur).some((v, i) => v !== row[i])) {
+        run('UPDATE articles SET title = ?, author = ?, published = ?, tags = ?, kind = ?, summary = ?, body = ? WHERE slug = ?', ...row, slug);
+      }
     } else {
       run('INSERT INTO articles (title, author, published, tags, kind, summary, body, slug) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ...row, slug);
       applyStarterPricing(slug, meta.kind);

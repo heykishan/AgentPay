@@ -5,15 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// AGENTPAY_ROOT is set by the serverless entry, where bundling can move this file away from the project root.
+export const ROOT = process.env.AGENTPAY_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DB_PATH = process.env.DB_PATH || path.join(ROOT, 'data.nosync', 'agentpay.db');
+// WAL locally. The serverless entry uses DELETE so the database is always one self-contained file it can upload.
+const JOURNAL = ['WAL', 'DELETE'].includes(process.env.DB_JOURNAL) ? process.env.DB_JOURNAL : 'WAL';
 
-if (DB_PATH !== ':memory:') fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-
-export const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-
-db.exec(`
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -108,7 +106,27 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   created_at    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS subpay_time ON subscription_payments(created_at);
-`);
+`;
+
+// `db` is a live binding: closeDb/openDb swap it when the serverless entry loads a newer snapshot.
+export let db = null;
+
+export function openDb() {
+  if (DB_PATH !== ':memory:') fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  db = new DatabaseSync(DB_PATH);
+  db.exec(`PRAGMA journal_mode = ${JOURNAL}; PRAGMA foreign_keys = ON;`);
+  db.exec(SCHEMA);
+}
+
+export function closeDb() {
+  db?.close();
+  db = null;
+}
+
+// Rows changed on this connection since it was opened. Lets the serverless entry skip saving after reads.
+export const totalChanges = () => db.prepare('SELECT total_changes() AS n').get().n;
+
+openDb();
 
 export const one = (sql, ...p) => db.prepare(sql).get(...p);
 export const all = (sql, ...p) => db.prepare(sql).all(...p);

@@ -51,19 +51,46 @@ export function toast(msg) {
   el._t = setTimeout(() => el.classList.remove('show'), 2200);
 }
 
-// Live updates over SSE. Calls onMsg for every server message and shows connection state.
+// Live updates. Uses the SSE stream when the server has one (local `npm start`). Where it doesn't (Netlify), it
+// polls /api/version and sends { type: 'changed' } when data changed. Shows connection state on the badge.
+// Returns { mode: 'connecting' | 'sse' | 'poll' } so callers can tell whether they'll get streamed messages.
 export function live(onMsg) {
   const badge = $('.live');
-  if (new URLSearchParams(location.search).has('nolive')) return null; // for headless screenshots
+  const state = { mode: 'connecting' };
+  if (new URLSearchParams(location.search).has('nolive')) return state; // for headless screenshots
+  const poll = () => {
+    state.mode = 'poll';
+    let rev = null;
+    const tick = async () => {
+      try {
+        const v = await api('/api/version');
+        badge?.classList.add('on');
+        if (rev !== null && v.rev !== rev) onMsg({ type: 'changed' });
+        rev = v.rev;
+      } catch {
+        badge?.classList.remove('on');
+      }
+      setTimeout(tick, document.hidden ? 15000 : 2000);
+    };
+    tick();
+  };
+  if (!('EventSource' in window)) return poll(), state;
   const es = new EventSource('/api/stream');
-  es.onopen = () => badge?.classList.add('on');
-  es.onerror = () => badge?.classList.remove('on');
+  es.onopen = () => {
+    state.mode = 'sse';
+    badge?.classList.add('on');
+  };
+  es.onerror = () => {
+    badge?.classList.remove('on');
+    // CLOSED means the server answered with something other than a stream (no SSE here), not a dropped connection.
+    if (es.readyState === EventSource.CLOSED && state.mode !== 'poll') poll();
+  };
   es.onmessage = (e) => {
     try {
       onMsg(JSON.parse(e.data));
     } catch {}
   };
-  return es;
+  return state;
 }
 
 export const REASONS = {
@@ -77,7 +104,7 @@ const ICON = { preview: '◦', read: 'R', cite: 'C', blocked: '!' };
 
 // One activity row. `who` is shown as the actor (agent name, optionally with owner).
 export function feedRow(ev, { who, isNew = false } = {}) {
-  const verb = { preview: 'previewed', read: ev.reason === 'license_reused' ? 're-read (licensed)' : 'read', cite: 'cited', blocked: `was blocked from ${ev.attempted === 'cite' ? 'citing' : 'reading'}` }[ev.kind];
+  const verb = { preview: 'previewed', read: ev.reason === 'license_reused' ? 're-read (already paid)' : 'paid to read', cite: 'paid to cite', blocked: `was blocked from ${ev.attempted === 'cite' ? 'citing' : 'reading'}` }[ev.kind];
   const amtClass = ev.kind === 'blocked' ? 'blocked' : ev.amount_cents ? '' : 'zero';
   const amt = ev.kind === 'preview' ? 'free' : ev.kind === 'blocked' ? money(ev.amount_cents) : ev.amount_cents ? `+${money(ev.amount_cents)}` : '$0.00';
   const reason = ev.kind === 'blocked' ? ` <span class="tag warn">${esc(REASONS[ev.reason] || ev.reason)}</span>` : '';
@@ -167,7 +194,7 @@ const fnLinks = (s, id) => esc(s).replace(/\[(\d+)\]/g, (_, n) => `<sup class="f
 export function renderReceipt(r, { id = 'r' } = {}) {
   const answer = (r.answer || '').split(/\n\s*\n/).map((p) => `<p>${fnLinks(p, id)}</p>`).join('');
   const toCreators = r.cited.reduce((s, c) => s + c.earned_cents, 0) + r.uncited_reads.reduce((s, u) => s + u.read_cents, 0);
-  const readLabel = (c) => (c.read === 'preview_only' ? 'cited from preview' : c.read === 'license_reused' ? 'read earlier (licensed)' : `read ${money(c.read_cents)}`);
+  const readLabel = (c) => (c.read === 'preview_only' ? 'cited from preview' : c.read === 'license_reused' ? 'read earlier (already paid)' : `read ${money(c.read_cents)}`);
   const cited = r.cited.length
     ? r.cited
         .map(
@@ -193,6 +220,6 @@ export function renderReceipt(r, { id = 'r' } = {}) {
     <div class="rcpt-sources"><div class="eyebrow">Sources, and what each one earned</div><ol>${cited}</ol></div>
     <div class="rcpt-extra">${extra.join('')}</div>
     <div class="rcpt-total"><span>Paid to creators for this answer</span><span class="num">${money(toCreators)}</span></div>
-    <div class="rcpt-foot small muted">Agent ${esc(r.agent)} · ${esc(r.owner)} · ${new Date(r.answered_at || r.created_at).toLocaleString()} · <a href="${esc(r.receipt_url)}" target="_blank">${esc(r.id)}</a></div>
+    <div class="rcpt-foot small muted">${esc(r.agent)} · ${esc(r.owner)} · ${new Date(r.answered_at || r.created_at).toLocaleString()} · <a href="${esc(r.receipt_url)}" target="_blank">Open receipt ↗</a></div>
   </div>`;
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentPay demo</title>
+<title>Agent owner · AgentPay</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css">
@@ -11,22 +11,19 @@
 <body>
 <header class="topbar"><div class="topbar-row">
   <a class="brand" href="/"><span class="brand-mark"></span>AgentPay</a>
-  <span class="tagline">Creators get paid when AI agents read and cite their work.</span>
+  <nav class="switcher"><a href="/creator">Creator</a><a class="on" href="/owner">Agent owner</a><a href="/blog?human=1" target="_blank">Blog ↗</a></nav>
   <span class="spacer"></span>
   <span class="live"><i></i><span>Live</span></span>
 </div></header>
 
-<main class="stage">
-  <!-- Left: the agent owner and their agent -->
-  <section class="side">
-    <div class="side-head">
-      <p class="eyebrow">Agent owner</p>
-      <h1 id="owner-name">Meridian Labs</h1>
-      <p class="sub">Their agent buys research, within the limits they set.</p>
-    </div>
+<main class="page">
+  <div class="page-head">
+    <p class="eyebrow">Agent owner</p>
+    <h1 id="owner-name">Meridian Labs</h1>
+    <p class="sub">Their agent buys research, within the limits they set.</p>
+  </div>
 
-    <section class="card" id="controls"></section>
-
+  <div class="cols">
     <section class="card">
       <div class="card-head"><h2 id="ask-title">Ask the agent</h2></div>
       <form id="ask" class="stack">
@@ -39,47 +36,16 @@
       <div id="ask-out"></div>
     </section>
 
-    <section class="card" id="recent-card">
-      <div class="card-head"><h2>Recent answers</h2></div>
-      <ul class="runs-list" id="runs"></ul>
-    </section>
-  </section>
-
-  <!-- Right: the creator getting paid -->
-  <section class="side">
-    <div class="side-head">
-      <p class="eyebrow">Creator</p>
-      <h1 id="publisher">Chennai Geo Lab</h1>
-      <p class="sub">Free to people. Agents pay to read, and pay more to cite. <a href="/blog?human=1" target="_blank">View the site ↗</a></p>
+    <div class="col">
+      <section class="card" id="controls"></section>
+      <section class="card">
+        <div class="card-head"><h2>Recent answers</h2></div>
+        <ul class="runs-list" id="runs"></ul>
+      </section>
     </div>
-
-    <section class="card kpis" id="kpis" aria-label="Agent earnings"></section>
-
-    <section class="card">
-      <div class="card-head"><h2>Payments from agents</h2></div>
-      <ul class="feed" id="feed"></ul>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><h2>Prices for agents</h2><p class="hint">Changes apply to the next request.</p></div>
-      <div class="table-wrap">
-        <table class="data" id="pricing">
-          <thead><tr><th>Item</th><th>Read</th><th>Cite</th><th class="r">Earned (30d)</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Earned from agents</h2>
-        <div class="legend"><span><i style="background:var(--chart-read)"></i>Reads</span><span><i style="background:var(--chart-cite)"></i>Citations</span></div>
-      </div>
-      <div class="chart" id="chart"></div>
-    </section>
-  </section>
+  </div>
 </main>
 
-<script type="module" src="/static/demo.js"></script>
+<script type="module" src="/static/owner.js"></script>
 </body>
 </html>
