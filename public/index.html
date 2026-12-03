@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPay demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .hero-big .pagehead-inner { padding-top: 64px; padding-bottom: 56px; display: block; }
+  .hero-big h1 { font-size: clamp(36px, 6vw, 56px); letter-spacing: -1.4px; line-height: 1.03; max-width: 780px; }
+  .hero-big .sub { font-size: 18px; max-width: 620px; margin-top: 16px; }
+  .launch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .launch .card { display: flex; flex-direction: column; gap: 10px; }
+  .launch .card h2 { font-size: 24px; letter-spacing: -0.4px; }
+  .launch .card p { margin: 0; color: var(--ink-2); }
+  .launch .card .btn { align-self: flex-start; margin-top: auto; }
+  .launch .step { font-size: 12px; font-weight: 500; color: var(--primary); letter-spacing: 0.06em; text-transform: uppercase; }
+  pre.snip { background: var(--brand-dark); color: #e6e8ff; border-radius: 10px; padding: 16px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; margin: 0; }
+  @media (max-width: 900px) { .launch { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-row">
+  <a class="brand" href="/"><span class="brand-mark"></span>AgentPay</a>
+  <nav class="switcher"><a href="/creator">Creator</a><a href="/owner">Agent owner</a><a href="/blog" target="_blank">Blog ↗</a></nav>
+</div></header>
+
+<section class="pagehead hero-big"><div class="pagehead-inner">
+  <p class="eyebrow">Demo environment</p>
+  <h1>Creators get paid when AI agents read and cite their work.</h1>
+  <p class="sub">Free previews. A small fee to read. A bigger fee only when the agent cites the piece in its answer. Owners cap what their agents spend.</p>
+</div></section>
+
+<main class="page">
+  <div class="launch">
+    <section class="card">
+      <span class="step">The creator's site</span>
+      <h2>Chennai Geo Lab</h2>
+      <p>A research blog on Chennai's geography. People read it free. Agents get a preview and an HTTP 402 with prices.</p>
+      <a class="btn" href="/blog" target="_blank">Open the blog</a>
+    </section>
+    <section class="card">
+      <span class="step">For creators</span>
+      <h2>Creator dashboard</h2>
+      <p>Reader subscriptions and agent earnings side by side. Set read and cite prices per item and watch agent payments land live.</p>
+      <a class="btn" href="/creator">Open creator dashboard</a>
+    </section>
+    <section class="card">
+      <span class="step">For agent owners</span>
+      <h2>Agent owner dashboard</h2>
+      <p>Spending limits per item, answer and month. Pause agents. Ask a question and get an answer receipt.</p>
+      <a class="btn primary" href="/owner">Open owner dashboard</a>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head"><div><h2>For agents</h2><p class="hint">Instructions at <a href="/llms.txt">/llms.txt</a> · machine-readable at <a href="/.well-known/agentpay.json">/.well-known/agentpay.json</a></p></div></div>
+<pre class="snip">KEY=ak_test_atlas_meridian_demo
+RUN=$(curl -s -X POST localhost:4242/api/runs -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"question":"Why is north Chennai eroding?"}' | jq -r .run_id)
+
+curl -s localhost:4242/api/catalog                                    # free
+curl -s localhost:4242/api/articles/coastline-shoreline-change/preview  # free
+curl -s localhost:4242/api/articles/coastline-shoreline-change \
+  -H "Authorization: Bearer $KEY" -H "X-AgentPay-Run: $RUN"            # buys the read
+
+curl -s -X POST localhost:4242/api/runs/$RUN/answer -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"answer":"North of the harbour the shore is retreating [1].","citations":["coastline-shoreline-change"]}'</pre>
+  </section>
+</main>
+</body>
+</html>

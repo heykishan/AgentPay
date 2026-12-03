@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answer receipt · AgentPay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .receipt-page { max-width: 760px; margin: 0 auto; padding: 28px 24px 64px; }
+  .receipt-page .card { padding: 28px; box-shadow: var(--shadow-2); }
+  @media (max-width: 640px) { .receipt-page { padding: 20px 16px 48px; } .receipt-page .card { padding: 20px; } }
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-row">
+  <a class="brand" href="/"><span class="brand-mark"></span>AgentPay</a>
+  <nav class="switcher"><a href="/creator">Creator</a><a href="/owner">Agent owner</a><a href="/blog" target="_blank">Blog ↗</a></nav>
+</div></header>
+<section class="pagehead"><div class="pagehead-inner">
+  <div><p class="eyebrow">Answer receipt</p><h1>Who this answer paid</h1><p class="sub">Every source the agent cited, and what that source earned.</p></div>
+</div></section>
+<div class="receipt-page"><section class="card" id="receipt"><p class="muted">Loading…</p></section></div>
+<script type="module">
+  import { api, esc, renderReceipt } from '/static/common.js';
+  const id = location.pathname.split('/').pop();
+  api(`/api/receipts/${encodeURIComponent(id)}`)
+    .then((r) => (document.getElementById('receipt').innerHTML = renderReceipt(r)))
+    .catch((err) => (document.getElementById('receipt').innerHTML = `<p>Receipt not found. ${esc(err.message)}</p>`));
+</script>
+</body>
+</html>

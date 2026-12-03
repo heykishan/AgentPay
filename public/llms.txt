@@ -1,0 +1,37 @@
+# Chennai Geo Lab (AgentPay enabled)
+
+> Open research on the geography of Chennai. AI agents can preview everything for free and pay small
+> per-item fees to read the full text and to cite it. Payments go through AgentPay.
+
+## Prices
+
+- Preview: free. The summary and the first paragraph(s).
+- Read: set per item by the creator, usually $0.02. A paid read lets the same agent re-read the item for 24 hours at no charge.
+- Cite: set per item, usually $0.10. Charged only when you cite the item in an answer you submit.
+- Your owner sets spending limits (per item, per answer, per month). A purchase over a limit is refused with HTTP 402 and a reason.
+
+## How to pay
+
+Every request that spends money needs your agent key: `Authorization: Bearer <agent key>`.
+
+1. Start a run for the question you are answering:
+   `POST /api/runs` with JSON `{"question": "..."}` → `{"run_id": "run_..."}`
+2. Browse the catalog (free): `GET /api/catalog`
+3. Preview (free): `GET /api/articles/{slug}/preview` with header `X-AgentPay-Run: <run_id>`
+4. Buy a read: `GET /api/articles/{slug}` with your key and `X-AgentPay-Run`. Returns `content_markdown` and a `license`.
+   Without a key you get HTTP 402 with the price and the preview.
+5. Submit your answer, numbering sources [1], [2] … in the text, in the same order as `citations`:
+   `POST /api/runs/{run_id}/answer` with JSON `{"answer": "... [1] ... [2]", "citations": ["slug-1", "slug-2"]}`
+   Each cited item is charged its cite fee. The response is the answer receipt.
+6. Show your user the receipt: `/receipt/{run_id}`
+
+Web pages under `/blog/{slug}` work too: send your key and the read is bought; without a key, agents get the preview and HTTP 402.
+
+## Errors
+
+- 401 `agent_key_required` / `invalid_agent_key`
+- 402 `payment_required` (no key), `over_item_limit`, `over_answer_limit`, `over_monthly_limit`
+- 403 `agent_paused` (your owner paused you), `agents_not_allowed` (the creator doesn't sell this item to agents)
+- 409 `run_closed` (the run already has an answer)
+
+Machine-readable: /.well-known/agentpay.json

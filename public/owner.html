@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent owner · AgentPay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-row">
+  <a class="brand" href="/"><span class="brand-mark"></span>AgentPay</a>
+  <nav class="switcher"><a href="/creator">Creator</a><a class="on" href="/owner">Agent owner</a><a href="/blog" target="_blank">Blog ↗</a></nav>
+  <span class="spacer"></span>
+  <span class="live"><i></i><span>Live</span></span>
+</div></header>
+
+<section class="pagehead"><div class="pagehead-inner">
+  <div>
+    <p class="eyebrow">Agent owner</p>
+    <h1 id="owner-name">Meridian Labs</h1>
+    <p class="sub">Give each agent a budget. See what it read, what it cited, and what every answer cost.</p>
+  </div>
+  <div class="agent-tabs" id="agent-tabs"></div>
+</div></section>
+
+<main class="page">
+  <section class="card kpis" id="kpis" aria-label="Key numbers"></section>
+
+  <div class="row row-2">
+    <section class="card">
+      <div class="card-head"><div><h2>Ask your agent</h2><p class="hint">Runs a scripted demo agent (no LLM) through the real AgentPay flow: preview, buy, cite, receipt.</p></div></div>
+      <form id="ask" class="stack">
+        <div class="inline" style="flex-wrap:nowrap">
+          <input class="input" name="q" placeholder="Ask a question about Chennai's geography" autocomplete="off" required>
+          <button class="btn primary" type="submit">Ask</button>
+        </div>
+        <div class="chips" id="examples"></div>
+      </form>
+      <div id="ask-out" style="margin-top:18px"></div>
+    </section>
+
+    <section class="card" id="controls"></section>
+  </div>
+
+  <div class="row row-2">
+    <section class="card">
+      <div class="card-head"><div><h2>Answer receipts</h2><p class="hint">Each answer, the sources it paid for, and the total.</p></div></div>
+      <ul class="runs-list" id="runs"></ul>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>Live activity</h2><p class="hint">All agents on this account</p></div></div>
+      <ul class="feed" id="feed"></ul>
+    </section>
+  </div>
+
+  <div class="row row-2">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Spend</h2><p class="hint">All agents, last 14 days</p></div>
+        <div class="legend"><span><i style="background:var(--chart-read)"></i>Reads</span><span><i style="background:var(--chart-cite)"></i>Citations</span></div>
+      </div>
+      <div class="chart" id="chart"></div>
+    </section>
+    <section class="card cream" id="billing"></section>
+  </div>
+</main>
+
+<script type="module" src="/static/owner.js"></script>
+</body>
+</html>
