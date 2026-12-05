@@ -8,9 +8,10 @@
 //   /owner/checkout  demo stand-in for Stripe Checkout
 //   /receipt/:id answer receipt
 //   /api/...     gateway + dashboard APIs. Agent docs: /llms.txt
+//   /api/stripe/webhook  Stripe events (Checkout, subscription, threshold invoices)
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, one, run, getSetting } from './db.js';
+import { ROOT, one, all, run, tx, getSetting } from './db.js';
 import { syncArticles, seedIfEmpty, seedSubscriptionsIfEmpty } from './seed.js';
 import { createSubscription } from './subscriptions.js';
 import * as gw from './gateway.js';
@@ -18,6 +19,7 @@ import * as dash from './dashboards.js';
 import * as signup from './signup.js';
 import { renderIndex, renderArticle, renderSubscribe, renderSubscribed } from './blog.js';
 import { runSimAgent } from './sim-agent.js';
+import * as billing from './stripe.js';
 import { bus } from './util.js';
 
 const PUBLIC = path.join(ROOT, 'public');
@@ -28,6 +30,19 @@ export function boot() {
   const seeded = seedIfEmpty();
   seedSubscriptionsIfEmpty();
   return { loaded, seeded };
+}
+
+// The owner page's "Reset demo": what `npm run reset` + a restart do, without the restart. Empties every table
+// (keeping the `rev` change counter, so polling pages see the reset) and reseeds. Meridian Labs is back at sign-up.
+export function resetDemo() {
+  const tables = all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => t.name);
+  tx(() => {
+    run('PRAGMA defer_foreign_keys = ON'); // check references at commit, when every table is empty
+    for (const t of tables) run(t === 'settings' ? "DELETE FROM settings WHERE key != 'rev'" : `DELETE FROM "${t}"`);
+  });
+  const out = boot();
+  bus.emit('activity', { type: 'reset' });
+  return out;
 }
 
 // Change counter for pages that poll /api/version instead of holding the SSE stream (Netlify has no long-lived stream).
@@ -231,10 +246,12 @@ route('GET', '/api/owner/runs/:id', (req, p) => {
 const reply = (out) => json(out.status, out.body);
 route('GET', '/api/owner/signup', () => json(200, signup.signupState()));
 route('PUT', '/api/owner/signup/wallet', async (req) => reply(signup.saveWallet(await readJson(req.request))));
-route('POST', '/api/owner/signup/checkout', () => reply(signup.startCheckout()));
+route('POST', '/api/owner/signup/checkout', async (req, p, url) => reply(await signup.startCheckout({ origin: url.origin })));
+route('POST', '/api/owner/signup/confirm', async (req) => reply(await signup.confirmCheckout((await readJson(req.request)).session_id)));
 route('PUT', '/api/owner/signup/agent', async (req) => reply(signup.saveAgent(await readJson(req.request))));
 route('POST', '/api/owner/signup/reset', () => json(200, signup.resetSignup()));
-// Demo stand-in for Stripe Checkout. Once Stripe is wired, POST /api/stripe/webhook replaces /complete.
+route('POST', '/api/demo/reset', () => json(200, resetDemo()));
+// Demo stand-in for Stripe Checkout, used when STRIPE_SECRET_KEY isn't set. With Stripe, /api/stripe/webhook replaces /complete.
 route('GET', '/api/demo/checkout/:id', (req, p) => reply(signup.demoCheckout(p.id)));
 route('POST', '/api/demo/checkout/:id/complete', async (req, p) => reply(signup.completeDemoCheckout(p.id, (await readJson(req.request)).card)));
 
@@ -272,6 +289,13 @@ route('POST', '/api/demo/ask', async (req) => {
   }
 });
 
+// Stripe webhooks. The signature is checked against the raw body; a repeat delivery is skipped. An error answers 4xx/5xx,
+// so Stripe retries.
+route('POST', '/api/stripe/webhook', async (req) => {
+  const event = billing.verifyWebhook(await readRaw(req.request), req.headers['stripe-signature']);
+  return json(200, { received: true, type: event.type, ...(await billing.handleWebhook(event)) });
+});
+
 // Cheap change check for pages that poll instead of streaming.
 route('GET', '/api/version', () => json(200, { rev: Number(getSetting('rev', '0')) }, { 'Cache-Control': 'no-store' }));
 
@@ -296,7 +320,14 @@ export async function handle(request) {
       const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
       // gateway.js and blog.js read headers Node-style (req.headers['x-...']); Web header names are already lower-case.
       const req = { headers: Object.fromEntries(request.headers), request };
-      return await r.handler(req, params, url);
+      const response = await r.handler(req, params, url);
+      // Charged reads and cites become Stripe meter events before the request ends (serverless hosts may stop right
+      // after). A failure leaves them queued for the next request.
+      if (billing.stripeConfigured()) {
+        await billing.flushMeter().catch((err) => console.error(`Meter flush failed: ${err.message}`));
+        if (!billing.billingTicking()) await billing.chargeIfDue().catch((err) => console.error(`Billing check failed: ${err.message}`));
+      }
+      return response;
     } catch (err) {
       if (!err.status) console.error(err);
       return json(err.status || 500, { error: err.status ? 'bad_request' : 'server_error', message: err.message });

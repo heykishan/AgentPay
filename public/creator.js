@@ -176,12 +176,14 @@ $('#pricing').addEventListener('change', async (e) => {
 
 const soon = debounce(() => refresh({ flash: true }).catch(console.error), 250);
 live((msg) => {
+  if (msg.type === 'reset') return void location.reload(); // the owner page's "Reset demo": start from the seed, no count-down
   const ev = msg.type === 'event' ? msg.event : null;
   if (ev && (ev.kind === 'read' || ev.kind === 'cite') && ev.amount_cents > 0) {
     pop(ev.amount_cents, ev.kind);
     announced += ev.amount_cents;
   }
-  if (msg.type === 'event' || msg.type === 'answer' || msg.type === 'changed') soon();
+  if (msg.type === 'billing' && msg.invoice.status === 'paid') toast(`${msg.invoice.owner_name}'s card was charged ${money(msg.invoice.amount_cents)}: ${msg.invoice.events} payments settled.`);
+  if (['event', 'answer', 'billing', 'changed'].includes(msg.type)) soon();
 });
 window.addEventListener('resize', debounce(() => creator && barChart($('#chart'), creator.daily, SERIES, { height: 220 }), 150));
 setInterval(() => refresh().catch(() => {}), 30000); // keeps "x min ago" fresh

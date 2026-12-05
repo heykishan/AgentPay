@@ -121,7 +121,15 @@ export function creatorSummary() {
   };
 }
 
-export const creatorActivity = (limit = 40) => all(feedSql(''), limit);
+// Agent payments, plus each card charge (a Stripe threshold invoice) that settled them.
+export function creatorActivity(limit = 40) {
+  const charges = all(
+    `SELECT invoices.id, 'charge' AS kind, invoices.status, invoices.amount_cents, invoices.events, invoices.url, invoices.created_at,
+            owners.name AS owner_name
+     FROM invoices JOIN owners ON owners.id = invoices.owner_id ORDER BY invoices.created_at DESC LIMIT 10`,
+  );
+  return [...all(feedSql(''), limit), ...charges].sort((a, b) => b.created_at - a.created_at).slice(0, limit);
+}
 
 export function updateDefaults(body) {
   const cents = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v))));
@@ -190,6 +198,9 @@ export function ownerSummary(ownerId = DEMO_OWNER_ID) {
   const ids = agents.map((a) => a.id);
   const inIds = ids.length ? `agent_id IN (${ids.join(',')})` : '0';
   const queued = one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM events WHERE ${inIds} AND meter_status = 'queued' AND created_at >= ?`, month);
+  // Paid for by the agents but not yet charged to the card (metered, waiting for the next threshold invoice).
+  const unbilled = one(`SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM events WHERE ${inIds} AND meter_status IN ('queued','sent')`).cents;
+  const lastInvoice = one('SELECT id, status, amount_cents, events, url, billing_reason, created_at FROM invoices WHERE owner_id = ? ORDER BY created_at DESC LIMIT 1', ownerId);
   const topSources = all(
     `SELECT articles.title, articles.slug, COALESCE(SUM(events.amount_cents), 0) AS cents, COUNT(CASE WHEN events.kind = 'cite' THEN 1 END) AS cites
      FROM events JOIN articles ON articles.id = events.article_id
@@ -207,7 +218,8 @@ export function ownerSummary(ownerId = DEMO_OWNER_ID) {
       threshold_cents: BILLING_THRESHOLD_CENTS,
       meter_events_queued: queued.n,
       queued_cents: queued.cents,
-      note: 'Stripe is not wired in this demo. Charged reads and cites are queued for a Billing meter (see CLAUDE.md).',
+      unbilled_cents: unbilled,
+      last_invoice: lastInvoice || null,
     },
   };
 }

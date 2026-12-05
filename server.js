@@ -5,9 +5,11 @@ import http from 'node:http';
 import { DEMO_AGENT_KEY } from './src/seed.js';
 import { boot, handle } from './src/app.js';
 import { bus } from './src/util.js';
+import { BILLING_THRESHOLD_CENTS, startBillingTicker, stripeConfigured } from './src/stripe.js';
 
 const PORT = Number(process.env.PORT || 4242);
 const { loaded, seeded } = boot();
+startBillingTicker(); // with Stripe: charge the card as soon as metered usage reaches the threshold
 
 // ---------- live updates (SSE) ----------
 function stream(req, res) {
@@ -59,5 +61,10 @@ server.listen(PORT, () => {
   console.log(`  Agent owner       http://localhost:${PORT}/owner  (sign-up first: /owner/signup, redo with ?restart)`);
   console.log(`  Agent docs        http://localhost:${PORT}/llms.txt`);
   console.log(`  Demo agent key    ${DEMO_AGENT_KEY}`);
+  console.log(
+    stripeConfigured()
+      ? `  Stripe            test mode: Checkout, meter, card charged every $${(BILLING_THRESHOLD_CENTS / 100).toFixed(2)}${process.env.STRIPE_WEBHOOK_SECRET ? '' : '. No STRIPE_WEBHOOK_SECRET: run npm run stripe:listen'}`
+      : '  Stripe            not configured: the card step uses the demo checkout (set STRIPE_SECRET_KEY in .env)',
+  );
   console.log(`  (${loaded} articles loaded${seeded ? ', demo data seeded' : ''})\n`);
 });

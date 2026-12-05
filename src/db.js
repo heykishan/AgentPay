@@ -82,6 +82,25 @@ CREATE INDEX IF NOT EXISTS events_article_time ON events(article_id, created_at)
 CREATE INDEX IF NOT EXISTS events_run          ON events(run_id);
 CREATE INDEX IF NOT EXISTS events_time         ON events(created_at);
 
+-- Card charges: one row per Stripe threshold invoice (invoice.paid / invoice.payment_failed).
+CREATE TABLE IF NOT EXISTS invoices (
+  id             TEXT PRIMARY KEY,          -- Stripe invoice ID
+  owner_id       INTEGER NOT NULL REFERENCES owners(id),
+  status         TEXT NOT NULL,             -- paid | failed
+  amount_cents   INTEGER NOT NULL,
+  events         INTEGER NOT NULL DEFAULT 0,-- ledger rows it settled
+  url            TEXT,                      -- Stripe's hosted invoice page
+  billing_reason TEXT,                      -- subscription_threshold, subscription_cycle, ...
+  created_at     INTEGER NOT NULL
+);
+
+-- Stripe webhook events already handled, so a repeat delivery is skipped.
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id          TEXT PRIMARY KEY,
+  type        TEXT NOT NULL,
+  received_at INTEGER NOT NULL
+);
+
 -- Reader (human) subscriptions to the creator's blog. Everything stays free to read; subscribers support the lab.
 CREATE TABLE IF NOT EXISTS plans (
   id          TEXT PRIMARY KEY,          -- monthly | yearly
@@ -112,7 +131,7 @@ CREATE INDEX IF NOT EXISTS subpay_time ON subscription_payments(created_at);
 // Owner sign-up and billing. Each Stripe field is filled by the webhook handlers in src/stripe.js.
 const OWNER_COLUMNS = {
   email: 'TEXT',
-  billing_status: "TEXT NOT NULL DEFAULT 'none'", // none (no card yet) | active (card saved, subscription running)
+  billing_status: "TEXT NOT NULL DEFAULT 'none'", // none (no card yet) | active (card saved, subscription running) | past_due (a charge failed)
   card_brand: 'TEXT',
   card_last4: 'TEXT',
   stripe_customer_id: 'TEXT',

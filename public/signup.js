@@ -29,6 +29,7 @@ function fill(s) {
   const a = s.agent;
   for (const el of $$('[data-threshold]')) el.textContent = money(s.threshold_cents);
   $('#mode-note').hidden = s.stripe_mode !== 'demo';
+  $('#test-card').hidden = s.stripe_mode !== 'live';
 
   const w = $('#wallet-form');
   set(w.name, s.owner.name);
@@ -94,11 +95,13 @@ $('#add-card').addEventListener('click', async (e) => {
   });
 });
 
-// Back from Checkout. Once Stripe is wired the card arrives by webhook, which can land just after the redirect.
-async function waitForCard() {
+// Back from Checkout. With Stripe the card arrives by webhook, which can land just after the redirect. If it hasn't
+// after 2 seconds (say the webhook forwarder isn't running), ask the server to confirm the session with Stripe directly.
+async function waitForCard(sessionId) {
   for (let i = 0; i < 20; i++) {
     const s = await api('/api/owner/signup');
     if (s.owner.card) return s;
+    if (i === 4 && s.stripe_mode === 'live') await api('/api/owner/signup/confirm', { method: 'POST', body: { session_id: sessionId } }).catch(() => {});
     await new Promise((r) => setTimeout(r, 500));
   }
   toast("We couldn't confirm your card yet. Try again in a moment.");
@@ -149,7 +152,7 @@ async function start() {
   let s = await api('/api/owner/signup');
   if (params.has('session_id') && !s.owner.card) {
     show('confirming');
-    s = await waitForCard();
+    s = await waitForCard(params.get('session_id'));
   }
   fill(s);
   const canceled = params.has('canceled') && !s.owner.card;

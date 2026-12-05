@@ -133,7 +133,7 @@ Before 5 Dec the team weighed credit burn-down against plain pay as you go (Opti
 5. **Stripe (once wired).** The card step is real Checkout. Ask again until usage crosses the threshold. Stripe charges the card, `invoice.paid` marks the events settled in the app, and the matching invoice and meter usage are shown in the Stripe Dashboard. Then show the failure: switch to a `…0341` owner, the threshold charge fails, and Atlas pauses.
 6. **Control.** Pause Atlas and ask again: every purchase is refused. Or raise the caps to $3.00 and the dataset sale goes through.
 
-Before going on stage, run `npm run reset` and restart for clean numbers; that also brings back the sign-up. To rehearse just the sign-up, open `/owner/signup?restart` (it forgets the card and sign-up, and keeps the ledger). The seeded history is the same on every reset, and its dates are relative to today. For the stage, the local server is safer than Netlify: no cold starts, and each payment appears live.
+Before going on stage, run `npm run reset` and restart for clean numbers; that also brings back the sign-up. The "Reset demo" button in the `/owner` footer (`POST /api/demo/reset`) does the same without a restart, and works on Netlify too: it empties every table, reseeds, and an open `/creator` page reloads. To rehearse just the sign-up, open `/owner/signup?restart` (it forgets the card and sign-up, and keeps the ledger). The seeded history is the same on every reset, and its dates are relative to today. For the stage, the local server is safer than Netlify: no cold starts, and each payment appears live.
 
 ## Commands
 
@@ -154,7 +154,7 @@ There is no build step, no test suite and no linter. The only dependency is `@ne
 | `/blog`, `/blog/:slug` | Chennai Geo Lab, the creator's site. People read free, and agents get the preview and a 402. |
 | `/blog/subscribe` | Reader plans ($5/month, $50/year). Demo mode: it records a subscription and charges no card. |
 | `/creator` | The live balance (counts up with each payment), earned today, reads and citations, the live payment feed, a 14-day chart, and read and cite prices (a default row plus per-item rows) |
-| `/owner` | Atlas: pause/resume, per-item, per-answer and monthly caps (saved on change), spend this month, "Ask Atlas" with the inline receipt, recent answers. Sends the owner to `/owner/signup` until sign-up is done. |
+| `/owner` | Atlas: pause/resume, per-item, per-answer and monthly caps (saved on change), spend this month, "Ask Atlas" with the inline receipt, recent answers, and a "Reset demo" button in the footer. Sends the owner to `/owner/signup` until sign-up is done. |
 | `/owner/signup` | Owner sign-up: 1. monthly wallet limit, 2. card (Checkout), 3. agent name, per-item and per-answer caps. Ends with the agent key. `?restart` starts over. |
 | `/owner/checkout` | Demo stand-in for Stripe Checkout: pick a test card by name (4242, 0341, 0002) |
 | `/receipt/:run_id` | Answer receipt |

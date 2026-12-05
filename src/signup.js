@@ -6,7 +6,7 @@ import { DEMO_OWNER_ID, createAgent, ownerPublic } from './dashboards.js';
 import { PUBLISHER } from './gateway.js';
 import {
   BILLING_THRESHOLD_CENTS, CHECKOUT_CANCEL_URL, CHECKOUT_SUCCESS_URL, TEST_CARDS,
-  createCheckoutSession, onCheckoutCompleted, stripeConfigured,
+  createCheckoutSession, onCheckoutCompleted, stripeConfigured, syncCheckoutSession,
 } from './stripe.js';
 import { bus, newId, now } from './util.js';
 
@@ -62,12 +62,22 @@ export function saveWallet(body, ownerId = DEMO_OWNER_ID) {
   return ok(signupState(ownerId));
 }
 
-// Step 2: open Checkout to save a card. Returns { url } for the browser to go to.
-export function startCheckout(ownerId = DEMO_OWNER_ID) {
+// Step 2: open Checkout to save a card. Returns { url } for the browser to go to. `origin` is this site's
+// scheme://host, which Stripe needs to send the owner back.
+export async function startCheckout({ origin } = {}, ownerId = DEMO_OWNER_ID) {
   const o = ownerRow(ownerId);
   if (!o.email) return fail(409, 'wallet_required', 'Set your wallet limit first.');
-  const session = createCheckoutSession(o);
+  const session = await createCheckoutSession(o, { origin });
   return ok({ id: session.id, url: session.url });
+}
+
+// Back from Stripe Checkout: confirm the session with Stripe, in case its webhook hasn't arrived yet. The webhook does
+// the same, so whichever comes first saves the card.
+export async function confirmCheckout(sessionId, ownerId = DEMO_OWNER_ID) {
+  if (!stripeConfigured()) return ok(signupState(ownerId));
+  if (typeof sessionId !== 'string' || !sessionId.startsWith('cs_')) return fail(400, 'session_required', 'Missing checkout session.');
+  await syncCheckoutSession(sessionId);
+  return ok(signupState(ownerId));
 }
 
 const ownerBySession = (sessionId) => (sessionId ? one('SELECT * FROM owners WHERE checkout_session_id = ?', sessionId) : null);
@@ -91,6 +101,7 @@ export function demoCheckout(sessionId) {
 
 // Demo only: "Save card" on the stand-in page. Does what the checkout.session.completed webhook will do.
 export function completeDemoCheckout(sessionId, cardId) {
+  if (stripeConfigured()) return fail(409, 'stripe_connected', 'Stripe is connected, so cards are saved through Stripe Checkout.');
   const o = ownerBySession(sessionId);
   if (!o) return fail(404, 'session_expired', 'This checkout has expired. Go back and try again.');
   const card = TEST_CARDS.find((c) => c.id === cardId);

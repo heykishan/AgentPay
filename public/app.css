@@ -133,6 +133,8 @@ tr.saved td { animation: flash 1.2s ease-out; }
 .feed .ico.read { background: var(--chart-read); }
 .feed .ico.cite { background: var(--chart-cite); }
 .feed .ico.blocked { background: var(--warn-bg); color: var(--warn); border: 1px solid #f0cf96; }
+.feed .ico.charge { background: var(--good-bg); color: var(--good); border: 1px solid currentColor; }
+.feed .ico.charge.failed { background: var(--warn-bg); color: var(--warn); }
 .feed .what { min-width: 0; }
 .feed .what b { font-weight: 500; }
 .feed .what .t { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -207,6 +209,9 @@ main.page.narrow { max-width: 680px; }
 .key .btn:hover { background: rgba(255, 255, 255, 0.1); }
 .mode-note { margin: 0; text-align: center; }
 .billing-line { margin: 4px 0 0; }
+.page-foot { max-width: 1240px; margin: 0 auto; padding: 8px 24px 32px; display: flex; justify-content: flex-end; }
+.page-foot .btn { background: transparent; color: var(--mute); font-size: 13px; min-height: 30px; padding: 6px 12px; }
+.page-foot .btn:hover { color: var(--ink-2); background: var(--hairline); }
 
 /* demo checkout (stand-in for Stripe Checkout) */
 .checkout { max-width: 460px; margin: 0 auto; padding: 48px 16px; display: grid; gap: 16px; }

@@ -54,10 +54,11 @@
       <div class="kv"><span>Billing</span><span>Pay as you go, charged every <span class="num" data-threshold></span></span></div>
       <div class="kv"><span>Due today</span><span class="num">$0.00</span></div>
     </div>
+    <p class="small muted" id="test-card" hidden>Stripe test mode: use card <span class="num">4242 4242 4242 4242</span>, any future expiry date and any CVC.</p>
     <div class="actions"><button class="btn ghost" id="back" type="button">Back</button><span class="spacer"></span><button class="btn primary" id="add-card" type="button">Add card</button></div>
   </section>
 
-  <!-- Back from Checkout, waiting for the card to be confirmed (the webhook, once Stripe is wired) -->
+  <!-- Back from Checkout, waiting for the card to be confirmed (by Stripe's webhook) -->
   <section class="card" data-panel="confirming" hidden>
     <div class="card-head"><div><h2>Confirming your card…</h2><p class="hint">This takes a moment.</p></div></div>
   </section>

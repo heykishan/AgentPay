@@ -57,11 +57,23 @@ function renderRuns(runs) {
     : '<li class="empty">No answers yet.</li>';
 }
 
+// "Paying with Visa •••• 4242 · charged every $1.00 · $0.42 since the last charge · last charge $1.04 (in_…)"
+function billingLine(o) {
+  const b = o.billing;
+  if (o.owner.billing_status === 'past_due') return `<span class="tag warn">Card charge failed</span> ${esc(cardLabel(o.owner.card))} was declined, so ${esc(agent?.name || 'the agent')} is paused.`;
+  if (!o.owner.card) return '';
+  const parts = [`Paying with ${esc(cardLabel(o.owner.card))}`, `charged every ${money(b.threshold_cents)} of usage`];
+  if (b.stripe_connected) parts.push(`<span class="num">${money(b.unbilled_cents)}</span> since the last charge`);
+  const inv = b.last_invoice;
+  if (inv?.status === 'paid') parts.push(`last charge <span class="num">${money(inv.amount_cents)}</span> (${inv.url ? `<a href="${esc(inv.url)}" target="_blank" rel="noopener">${esc(inv.id)}</a>` : esc(inv.id)})`);
+  return parts.join(' · ');
+}
+
 async function refresh() {
   const [o, runs] = await Promise.all([api('/api/owner/summary'), api('/api/owner/runs')]);
   if (!o.owner.onboarded) return void location.replace('/owner/signup'); // the local server redirects before this
   $('#owner-name').textContent = o.owner.name;
-  $('#billing').textContent = o.owner.card ? `Paying with ${cardLabel(o.owner.card)} · usage is charged every ${money(o.billing.threshold_cents)}` : '';
+  $('#billing').innerHTML = billingLine(o);
   const next = o.agents.find((a) => a.id === agent?.id) || o.agents[0];
   if (!next) return;
   if (String(next.id) !== $('#controls').dataset.id) buildControls(next);
@@ -135,10 +147,28 @@ function addStep(s) {
   return true;
 }
 
+// Demo only: wipes the data back to the seed, then starts over at sign-up.
+$('#reset-demo').addEventListener('click', async (e) => {
+  if (running) return toast('Wait for the answer to finish.');
+  if (!confirm('Reset the demo? Meridian Labs goes back to sign-up, every live payment is cleared and the seeded data is restored.')) return;
+  e.target.disabled = true;
+  try {
+    await api('/api/demo/reset', { method: 'POST' });
+    location.replace('/owner/signup');
+  } catch (err) {
+    toast(`Couldn't reset: ${err.message}`);
+    e.target.disabled = false;
+  }
+});
+
 const soon = debounce(() => refresh().catch(console.error), 250);
 const feed = live((msg) => {
   if (msg.type === 'sim' && msg.sim_id === running) return void addStep(msg.step);
-  if (['event', 'answer', 'agent', 'owner', 'changed'].includes(msg.type)) soon();
+  if (msg.type === 'billing') {
+    const inv = msg.invoice;
+    toast(inv.status === 'paid' ? `Stripe charged ${money(inv.amount_cents)} to ${cardLabel(inv.card)}.` : `The ${money(inv.amount_cents)} charge to ${cardLabel(inv.card)} failed. ${agent?.name || 'Your agent'} is paused.`);
+  }
+  if (['event', 'answer', 'agent', 'owner', 'billing', 'reset', 'changed'].includes(msg.type)) soon();
 });
 setInterval(() => !running && refresh().catch(() => {}), 30000); // keeps "x min ago" fresh
 

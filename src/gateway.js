@@ -122,8 +122,12 @@ export function checkLimits(agent, price, runId) {
     return { status: 403, error: 'agent_paused', message: "This agent's owner has paused it." };
   }
   if (price === 0) return null;
-  // No card, no purchase: the owner saves one at sign-up (Stripe Checkout).
-  if (one('SELECT billing_status FROM owners WHERE id = ?', agent.owner_id)?.billing_status !== 'active') {
+  // No card, no purchase: the owner saves one at sign-up (Stripe Checkout). A failed threshold charge also stops spending.
+  const billing = one('SELECT billing_status FROM owners WHERE id = ?', agent.owner_id)?.billing_status;
+  if (billing === 'past_due') {
+    return { status: 402, error: 'payment_failed', message: "The last charge to this agent's owner's card failed." };
+  }
+  if (billing !== 'active') {
     return { status: 402, error: 'no_payment_method', message: "This agent's owner hasn't added a card yet." };
   }
   if (price > agent.cap_item_cents) {

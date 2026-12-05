@@ -96,12 +96,26 @@ export const REASONS = {
   over_monthly_limit: 'over monthly limit',
   agent_paused: 'agent paused',
   no_payment_method: 'no card on file',
+  payment_failed: 'card charge failed',
 };
 
 const ICON = { preview: '◦', read: 'R', cite: 'C', blocked: '!' };
 
+// A card charge: the Stripe threshold invoice that settled an owner's metered payments.
+function chargeRow(ev, isNew) {
+  const paid = ev.status === 'paid';
+  const what = paid ? `card charged by Stripe, settling ${ev.events} payment${ev.events === 1 ? '' : 's'}` : 'card charge failed, agent paused';
+  const id = ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.id)}</a>` : esc(ev.id);
+  return `<li class="${isNew ? 'new' : ''}">
+    <span class="ico charge ${paid ? '' : 'failed'}" aria-hidden="true">$</span>
+    <div class="what"><div class="t"><b>${esc(ev.owner_name)}</b> ${what} <span class="tag ${paid ? 'good' : 'warn'}">${id}</span></div><div class="when">${ago(ev.created_at)}</div></div>
+    <div class="amt num ${paid ? '' : 'blocked'}">${money(ev.amount_cents)}</div>
+  </li>`;
+}
+
 // One activity row. `who` is shown as the actor (agent name, optionally with owner).
 export function feedRow(ev, { who, isNew = false } = {}) {
+  if (ev.kind === 'charge') return chargeRow(ev, isNew);
   const verb = { preview: 'previewed', read: ev.reason === 'license_reused' ? 're-read (already paid)' : 'paid to read', cite: 'paid to cite', blocked: `was blocked from ${ev.attempted === 'cite' ? 'citing' : 'reading'}` }[ev.kind];
   const amtClass = ev.kind === 'blocked' ? 'blocked' : ev.amount_cents ? '' : 'zero';
   const amt = ev.kind === 'preview' ? 'free' : ev.kind === 'blocked' ? money(ev.amount_cents) : ev.amount_cents ? `+${money(ev.amount_cents)}` : '$0.00';

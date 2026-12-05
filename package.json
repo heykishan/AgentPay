@@ -8,10 +8,12 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning server.js",
-    "dev": "node --watch --disable-warning=ExperimentalWarning server.js",
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
     "reset": "node --disable-warning=ExperimentalWarning scripts/reset.js",
-    "agent": "node --disable-warning=ExperimentalWarning scripts/demo-agent.js"
+    "agent": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/demo-agent.js",
+    "stripe:setup": "node --env-file-if-exists=.env scripts/stripe-setup.js",
+    "stripe:listen": "node --env-file-if-exists=.env scripts/stripe-listen.js"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.12"
