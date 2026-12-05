@@ -9,7 +9,7 @@ import { BILLING_THRESHOLD_CENTS, startBillingTicker, stripeConfigured } from '.
 
 const PORT = Number(process.env.PORT || 4242);
 const { loaded, seeded } = boot();
-startBillingTicker(); // with Stripe: charge the card as soon as metered usage reaches the threshold
+startBillingTicker(); // charge the card as soon as metered usage reaches the threshold (demo mode: the stand-in card)
 
 // ---------- live updates (SSE) ----------
 function stream(req, res) {

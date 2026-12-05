@@ -13,8 +13,9 @@
 //                          request, queued rows become meter events (value = cents, identifier = events.id, so a retry
 //                          can't count twice) and are marked 'sent'.
 //   chargeIfDue            Bills the usage as soon as it reaches the threshold (see below for why Stripe's own threshold
-//                          isn't enough on stage): resets the subscription's billing cycle to now, so Stripe invoices
-//                          the metered usage and charges the saved card at once.
+//                          isn't enough on stage): charges Stripe's draft threshold invoice now, or resets the
+//                          subscription's billing cycle to now so Stripe invoices the usage and charges the saved card
+//                          at once. Demo: settles the usage as a stand-in card charge (0341 fails).
 //   invoice.paid           The threshold invoice was charged to the card: the usage it covered becomes 'settled', and
 //                          a card charge row lands in the owner's and creator's views.
 //   invoice.payment_failed The threshold charge failed: the owner's agents are paused (the failure case).
@@ -193,20 +194,24 @@ async function sendQueued() {
 }
 
 // ---------- 3. Charge at the threshold ----------
-// Every subscription carries Stripe's billing threshold (ensureThresholds), but in the sandbox it hadn't fired 10 minutes
-// after usage passed it: too slow for a demo. So the app also watches: once an owner's metered, uncharged usage reaches
-// the threshold and Stripe has counted all of it (its upcoming invoice shows at least what we sent), the app resets the
-// subscription's billing cycle to now. Stripe invoices that usage and charges the card in a few seconds, and invoice.paid
-// settles it. Waiting for Stripe's count matters: usage that reaches Stripe after an invoice is cut, but is dated inside
-// that invoice's period, is never billed. Meter events take about a minute to be counted.
+// Every subscription carries Stripe's billing threshold (ensureThresholds), but Stripe's threshold invoice is created as
+// a draft and only finalized and charged about an hour later: too slow for a demo. So the app watches too. Once an
+// owner's metered, uncharged usage reaches the threshold:
+//   1. An invoice Stripe has already cut for it (the threshold's draft, or an earlier cut never charged) is finalized
+//      and charged to the card now.
+//   2. Otherwise, once Stripe has counted all of the usage (its upcoming invoice shows at least what we sent), the app
+//      resets the subscription's billing cycle to now: Stripe invoices that usage and charges the card in a few seconds.
+// invoice.paid then settles it. Waiting for Stripe's count matters: usage that reaches Stripe after an invoice is cut,
+// but is dated inside that invoice's period, is never billed. Meter events take about a minute to be counted.
+// Every charge is made off-session (the owner isn't there). On-session, this Indian account asks for 3D Secure even on
+// 4242, and the invoice stays open.
 const CHECK_EVERY_MS = 10_000;
 const lastCheck = new Map(); // owner id -> time of the last Stripe check
 let ticking = false; // true when a long-running server checks on a timer (startBillingTicker)
 let charging = null;
 
 export function chargeIfDue() {
-  if (!stripeConfigured()) return Promise.resolve();
-  charging ??= checkOwners().finally(() => {
+  charging ??= (stripeConfigured() ? checkOwners() : chargeDemoOwners()).finally(() => {
     charging = null;
   });
   return charging;
@@ -223,19 +228,71 @@ async function checkOwners() {
   for (const o of due) {
     if (!realCustomer(o.customer) || now() - (lastCheck.get(o.id) || 0) < CHECK_EVERY_MS) continue;
     lastCheck.set(o.id, now());
-    // Once a cut is made, the new period starts empty while the billed rows stay 'sent' until invoice.paid, so this
-    // check can't pass twice for the same usage.
-    const preview = await stripe('POST', '/v1/invoices/create_preview', { subscription: o.sub });
-    if (preview.amount_due < o.sent) continue; // Stripe is still counting: look again shortly
-    await stripe('POST', `/v1/subscriptions/${o.sub}`, { billing_cycle_anchor: 'now', proration_behavior: 'none' });
-    console.log(`Billing: usage of ${fmt(preview.amount_due)} reached ${fmt(BILLING_THRESHOLD_CENTS)}; Stripe is invoicing owner ${o.id}'s card.`);
+    try {
+      await chargeOwner(o);
+    } catch (err) {
+      console.error(`Billing: charging owner ${o.id} failed: ${err.message}`);
+    }
+  }
+}
+
+async function chargeOwner(o) {
+  // 1. Usage Stripe has already invoiced but not charged. An open invoice that was tried and failed is left alone:
+  //    invoice.payment_failed has paused the owner's agents.
+  const { data } = await stripe('GET', '/v1/invoices', { subscription: o.sub, limit: 10 });
+  const waiting = data.filter((i) => i.amount_due > 0 && (i.status === 'draft' || (i.status === 'open' && !i.attempt_count)));
+  for (const inv of waiting) await collect(inv);
+  if (waiting.length) return;
+
+  // 2. Cut an invoice now. Once it's cut, the new period starts empty while the billed rows stay 'sent' until
+  //    invoice.paid, so this can't pass twice for the same usage.
+  const preview = await stripe('POST', '/v1/invoices/create_preview', { subscription: o.sub });
+  if (preview.amount_due < o.sent) return; // Stripe is still counting: look again shortly
+  await stripe('POST', `/v1/subscriptions/${o.sub}`, { billing_cycle_anchor: 'now', proration_behavior: 'none', off_session: true });
+  console.log(`Billing: usage of ${fmt(preview.amount_due)} reached ${fmt(BILLING_THRESHOLD_CENTS)}; charged owner ${o.id}'s card.`);
+}
+
+// Finalizes an invoice if it's still a draft, then charges the saved card for it.
+async function collect(inv) {
+  if (inv.status === 'draft') inv = await stripe('POST', `/v1/invoices/${inv.id}/finalize`, { auto_advance: true });
+  if (inv.status !== 'open') return;
+  try {
+    await stripe('POST', `/v1/invoices/${inv.id}/pay`, { off_session: true });
+    console.log(`Billing: charged ${fmt(inv.amount_due)} for invoice ${inv.id} (${inv.billing_reason}).`);
+  } catch (err) {
+    if (err.stripe?.type !== 'card_error') throw err; // a decline: invoice.payment_failed pauses the agents
+  }
+}
+
+// Demo mode (no Stripe key): play Stripe's part. Once an owner's charged usage reaches the threshold, it's "metered"
+// and invoiced in one go, and the stand-in card is charged: 0341 fails (the agents pause), any other card pays.
+async function chargeDemoOwners() {
+  const due = all(
+    `SELECT owners.id, owners.stripe_customer_id AS customer, owners.card_last4, SUM(events.amount_cents) AS usage
+     FROM events JOIN agents ON agents.id = events.agent_id JOIN owners ON owners.id = agents.owner_id
+     WHERE events.meter_status IN ('queued','sent') AND events.kind IN ('read','cite') AND events.amount_cents > 0
+       AND owners.billing_status = 'active'
+     GROUP BY owners.id HAVING usage >= ?`,
+    BILLING_THRESHOLD_CENTS,
+  );
+  for (const o of due) {
+    if (realCustomer(o.customer)) continue; // a real Stripe customer is never charged by the stand-in
+    run(
+      `UPDATE events SET meter_status = 'sent' WHERE meter_status = 'queued' AND amount_cents > 0
+         AND agent_id IN (SELECT id FROM agents WHERE owner_id = ?)`,
+      o.id,
+    );
+    const inv = { id: newId('in_demo'), customer: o.customer, amount_due: o.usage, billing_reason: 'subscription_threshold' };
+    if (o.card_last4 === '0341') onInvoiceFailed(inv);
+    else onInvoicePaid({ ...inv, amount_paid: o.usage });
+    console.log(`Billing (demo): usage of ${fmt(o.usage)} reached ${fmt(BILLING_THRESHOLD_CENTS)}; the demo card ${o.card_last4 === '0341' ? 'was declined' : 'was charged'}.`);
   }
 }
 
 // A long-running server checks every few seconds, so a charge doesn't wait for the next request. Without one
 // (serverless), each request checks instead: the pages poll every 2 seconds.
 export function startBillingTicker(ms = 5000) {
-  if (!stripeConfigured() || ticking) return;
+  if (ticking) return;
   ticking = true;
   setInterval(() => chargeIfDue().catch((err) => console.error(`Billing check failed: ${err.message}`)), ms).unref();
 }

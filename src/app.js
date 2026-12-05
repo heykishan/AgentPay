@@ -323,10 +323,9 @@ export async function handle(request) {
       const response = await r.handler(req, params, url);
       // Charged reads and cites become Stripe meter events before the request ends (serverless hosts may stop right
       // after). A failure leaves them queued for the next request.
-      if (billing.stripeConfigured()) {
-        await billing.flushMeter().catch((err) => console.error(`Meter flush failed: ${err.message}`));
-        if (!billing.billingTicking()) await billing.chargeIfDue().catch((err) => console.error(`Billing check failed: ${err.message}`));
-      }
+      // Then, without a server-side timer, the card is charged here once usage reaches the threshold.
+      if (billing.stripeConfigured()) await billing.flushMeter().catch((err) => console.error(`Meter flush failed: ${err.message}`));
+      if (!billing.billingTicking()) await billing.chargeIfDue().catch((err) => console.error(`Billing check failed: ${err.message}`));
       return response;
     } catch (err) {
       if (!err.status) console.error(err);
