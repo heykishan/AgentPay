@@ -26,6 +26,17 @@
   status = 200
 
 [[redirects]]
+  from = "/owner/signup"
+  to = "/signup.html"
+  status = 200
+
+[[redirects]]
+  from = "/owner/checkout"
+  to = "/checkout.html"
+  status = 200
+
+# owner.js sends the owner to /owner/signup until sign-up is finished.
+[[redirects]]
   from = "/owner"
   to = "/owner.html"
   status = 200

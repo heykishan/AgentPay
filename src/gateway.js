@@ -122,6 +122,10 @@ export function checkLimits(agent, price, runId) {
     return { status: 403, error: 'agent_paused', message: "This agent's owner has paused it." };
   }
   if (price === 0) return null;
+  // No card, no purchase: the owner saves one at sign-up (Stripe Checkout).
+  if (one('SELECT billing_status FROM owners WHERE id = ?', agent.owner_id)?.billing_status !== 'active') {
+    return { status: 402, error: 'no_payment_method', message: "This agent's owner hasn't added a card yet." };
+  }
   if (price > agent.cap_item_cents) {
     return { status: 402, error: 'over_item_limit', limit_cents: agent.cap_item_cents, message: `Costs ${fmt(price)}, over this agent's per-item limit of ${fmt(agent.cap_item_cents)}.` };
   }

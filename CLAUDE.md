@@ -68,6 +68,14 @@ Before 5 Dec the team weighed credit burn-down against plain pay as you go (Opti
 - `invoice.payment_failed`: pause the agent. This is the failure case the guide asks for.
 - Verify each signature against the raw body with `whsec_`. Store processed event IDs and skip repeats.
 
+**Seams already in code** (`src/stripe.js`). Each Stripe step has a function that is called from its real place and plays Stripe's part locally until wired:
+
+- `createCheckoutSession(owner)`: the card step of the owner sign-up. Today it returns a stand-in page at `/owner/checkout`. Wired, it creates the Checkout Session (`mode=subscription`, metered price, `client_reference_id` = owner ID) with `CHECKOUT_SUCCESS_URL` / `CHECKOUT_CANCEL_URL`.
+- `onCheckoutCompleted({ ownerId, customerId, subscriptionId, card })`: the body of the `checkout.session.completed` handler. The stand-in's "Save card" calls it today with `cus_demo_…` / `sub_demo_…` IDs.
+- `BILLING_THRESHOLD_CENTS` (env, default 100): the `amount_gte` to set in `customer.subscription.created`.
+- The sign-up page polls `GET /api/owner/signup` after the redirect, so a webhook that lands just after the owner returns is fine.
+- The creator's balance already splits `pending` (`meter_status` queued/sent) from `settled`, so `invoice.paid` moving events to `settled` shows up there.
+
 **Objects to create** (a setup script, e.g. `scripts/stripe-setup.js`, since the MCP can't make meters):
 
 - Meter: `agentpay_usage_cents`, aggregation `sum`.
@@ -112,16 +120,20 @@ Before 5 Dec the team weighed credit burn-down against plain pay as you go (Opti
 ## Demo script (about 3 minutes)
 
 1. **Blog.** Open `/blog/adyar-cooum-flood-risk` for the full article people see. Then open it with `?agent=1`: the preview and a 402 with the price.
-2. **Creator.** Open `/creator`: agent earnings for the last 30 days and today. The flood piece costs $0.05 to read and $0.15 to cite, the dataset $2.00, and the monsoon piece is free. Change a price: it applies straight away.
-3. **Owner.** Open `/owner` beside `/creator`. Atlas has a 50¢ per-item cap. Ask "Which parts of Chennai flood most often, and why?":
+2. **Creator.** Open `/creator`: the balance (everything agents have paid, about $50 from the seeded history), earnings today, and reads and citations. The flood piece costs $0.05 to read and $0.15 to cite, the dataset $2.00, and the monsoon piece is free. Change a price: it applies straight away.
+3. **Owner sign-up.** Open `/owner` beside `/creator`. Meridian Labs hasn't signed up, so it opens `/owner/signup`:
+   - **Wallet limit:** $20 a month. Nothing is charged today; usage is charged each time it reaches $1.
+   - **Card:** "Add card" opens the checkout. Pick Visa 4242. (Visa 0002 shows a decline first, if you want the failure case.)
+   - **Agent:** Atlas, with a 50¢ per-item and $1.00 per-answer cap. "Create agent" shows its key, then "Open dashboard".
+4. **Owner.** Ask "Which parts of Chennai flood most often, and why?":
    - Atlas previews five items for free.
    - The per-item cap **blocks** the $2.00 dataset.
    - Atlas buys two pieces and cites them.
-   - The receipt shows what each source earned, and the payments land in the creator's feed at the same moment.
-4. **Stripe (once wired).** Signup goes through Checkout. Ask again until usage crosses the threshold. Stripe charges the card, `invoice.paid` marks the events settled in the app, and the matching invoice and meter usage are shown in the Stripe Dashboard. Then show the failure: switch to a `…0341` owner, the threshold charge fails, and Atlas pauses.
-5. **Control.** Pause Atlas and ask again: every purchase is refused. Or raise the caps to $3.00 and the dataset sale goes through.
+   - The receipt shows what each source earned. At the same moment the creator's balance counts up, with a "+$0.05 · read" pop for each payment, and the payments land in the feed.
+5. **Stripe (once wired).** The card step is real Checkout. Ask again until usage crosses the threshold. Stripe charges the card, `invoice.paid` marks the events settled in the app, and the matching invoice and meter usage are shown in the Stripe Dashboard. Then show the failure: switch to a `…0341` owner, the threshold charge fails, and Atlas pauses.
+6. **Control.** Pause Atlas and ask again: every purchase is refused. Or raise the caps to $3.00 and the dataset sale goes through.
 
-Before going on stage, run `npm run reset` and restart for clean numbers. The seeded history is the same on every reset, and its dates are relative to today. For the stage, the local server is safer than Netlify: no cold starts, and each payment appears live.
+Before going on stage, run `npm run reset` and restart for clean numbers; that also brings back the sign-up. To rehearse just the sign-up, open `/owner/signup?restart` (it forgets the card and sign-up, and keeps the ledger). The seeded history is the same on every reset, and its dates are relative to today. For the stage, the local server is safer than Netlify: no cold starts, and each payment appears live.
 
 ## Commands
 
@@ -141,8 +153,10 @@ There is no build step, no test suite and no linter. The only dependency is `@ne
 | `/` | Redirects to `/creator` |
 | `/blog`, `/blog/:slug` | Chennai Geo Lab, the creator's site. People read free, and agents get the preview and a 402. |
 | `/blog/subscribe` | Reader plans ($5/month, $50/year). Demo mode: it records a subscription and charges no card. |
-| `/creator` | Agent KPIs, the live payment feed, a 14-day chart, and read and cite prices (a default row plus per-item rows) |
-| `/owner` | Atlas: pause/resume, per-item, per-answer and monthly caps (saved on change), spend this month, "Ask Atlas" with the inline receipt, recent answers |
+| `/creator` | The live balance (counts up with each payment), earned today, reads and citations, the live payment feed, a 14-day chart, and read and cite prices (a default row plus per-item rows) |
+| `/owner` | Atlas: pause/resume, per-item, per-answer and monthly caps (saved on change), spend this month, "Ask Atlas" with the inline receipt, recent answers. Sends the owner to `/owner/signup` until sign-up is done. |
+| `/owner/signup` | Owner sign-up: 1. monthly wallet limit, 2. card (Checkout), 3. agent name, per-item and per-answer caps. Ends with the agent key. `?restart` starts over. |
+| `/owner/checkout` | Demo stand-in for Stripe Checkout: pick a test card by name (4242, 0341, 0002) |
 | `/receipt/:run_id` | Answer receipt |
 | `/llms.txt`, `/.well-known/agentpay.json` | Instructions for agents |
 
@@ -153,13 +167,14 @@ How an agent pays:
 3. `GET /api/articles/:slug` with `Authorization: Bearer <key>` and `X-AgentPay-Run` buys the read and returns the Markdown. Without a key, you get a 402 with the price.
 4. `POST /api/runs/:run_id/answer {"answer": "… [1] …", "citations": [slugs]}` charges the cite fees and returns the receipt.
 
-Block reasons: `over_item_limit`, `over_answer_limit`, `over_monthly_limit`, `agent_paused`.
+Block reasons: `no_payment_method` (the owner has no card yet), `over_item_limit`, `over_answer_limit`, `over_monthly_limit`, `agent_paused`. Until Meridian Labs finishes sign-up, `npm run agent` gets `no_payment_method` on every paid read.
 
 **What's real and what isn't:**
 
 - **Real:** pricing, the 402 flow, caps enforced before purchase, the ledger, receipts and live updates.
 - **Simulated:**
   - The Ask box and `npm run agent` run a scripted agent with no LLM. It ranks sources by keyword overlap but uses the public HTTP API exactly as a real agent would.
+  - The card step of the sign-up: a stand-in page plays Stripe Checkout and stores a demo customer, subscription and card. No card is charged.
   - 30 days of traffic from four other agents is seeded, and about 18 months of reader subscriptions.
   - The articles are AI-written, and their figures are illustrative.
 
@@ -181,22 +196,24 @@ Block reasons: `over_item_limit`, `over_answer_limit`, `over_monthly_limit`, `ag
 
 **`src/gateway.js` is the core.** Every money decision goes through it:
 - `pricing(article)`: in the `articles` table, NULL `read_cents`, `cite_cents` and `preview_paras` mean "use the site default" from `settings`. `access = 'free'` forces both prices to 0. `'blocked'` hides the item from agents.
-- `checkLimits(agent, price, runId)` runs before any charge. It checks, in order: paused, per-item, per-answer (sum of the run's spend), per-month.
+- `checkLimits(agent, price, runId)` runs before any charge. It checks, in order: paused, then (free items pass) a card on file (owner `billing_status = 'active'`), per-item, per-answer (sum of the run's spend), per-month.
 - `purchaseRead`: a paid read licenses the same agent for 24h (`LICENSE_MS`). A re-read inside a run is logged as a $0 `read` with `reason = 'license_reused'`. License lookups only match `reason IS NULL` rows, so re-reads don't extend the license.
 - `submitAnswer` charges a cite fee for each slug in `citations`. Footnote `[n]` in the answer is position n in that array, stored as `events.ref`.
 - `receipt(runId)` builds the answer receipt from the run's events.
 
-**The `events` table is the ledger.** It holds every preview, read, cite and blocked attempt. For `blocked` rows, `amount_cents` is the price that was attempted, not charged; `attempted` and `reason` say what was blocked and why. Every agent-revenue number is an aggregate over `events` with `kind IN ('read','cite')`. A **run** groups the events behind one answer. Agents send `X-AgentPay-Run` to attach events to a run; an unknown or answered run is rejected (400 or 409), not ignored. Charged events get `meter_status = 'queued'`. `src/stripe.js` is the seam where they become meter events.
+**The `events` table is the ledger.** It holds every preview, read, cite and blocked attempt. For `blocked` rows, `amount_cents` is the price that was attempted, not charged; `attempted` and `reason` say what was blocked and why. Every agent-revenue number is an aggregate over `events` with `kind IN ('read','cite')`. A **run** groups the events behind one answer. Agents send `X-AgentPay-Run` to attach events to a run; an unknown or answered run is rejected (400 or 409), not ignored. Charged events get `meter_status = 'queued'`. `src/stripe.js` is the seam where they become meter events (`sent`), then `settled` on `invoice.paid`. Seeded history is already `settled`. The creator's **balance** (`creatorSummary().balance`) is every paid event ever; its `pending_cents` is the queued/sent part, shown as "$0.32 pending" under the balance.
+
+**Owner sign-up** (`src/signup.js`, `public/signup.*`, `public/checkout.*`) has three steps. The state lives on the server, so the page can leave for Checkout and come back to `?session_id=…` (or `?canceled=1`). The wallet limit is the first agent's `cap_month_cents`. The billing fields are on `owners`: `email`, `billing_status` (`none` | `active`), `card_brand`/`card_last4`, `stripe_customer_id`, `stripe_subscription_id`, `checkout_session_id` (the open session) and `onboarded_at`. `migrate()` in `db.js` adds them to older databases. The step-3 save sets `onboarded_at`. `/owner` redirects to sign-up until then: on the server locally, and in `owner.js` on Netlify.
 
 **Reader subscriptions** are the creator's second revenue stream. They live in their own tables (`plans`, `subscribers`, `subscription_payments`, one row per charge) and are handled in `src/subscriptions.js`, never in `events`. `creatorSummary()` merges the two streams into `totals.all`, `totals.agents` and `totals.subscriptions`, and adds `subs_cents` to the daily series. The summary figures are for the last 30 days, and the AgentPay fee applies to agent revenue only. The creator page shows only the agent figures (`totals.agents`); subscriptions stay in the API and on the blog. `seedSubscriptionsIfEmpty()` runs separately from `seedIfEmpty()`, so an older database gains subscription history without a reset. `POST /blog/subscribe` (a form post) records a demo subscription and emits a `subscription` message on the live stream. They aren't part of the Stripe plan above.
 
-**Live updates:** gateway and dashboard writes emit on `bus` (`src/util.js`). The SSE handler forwards these to the browser, and the creator and owner pages refetch, debounced. The owner page's "Ask" box calls `POST /api/demo/ask`, which runs `src/sim-agent.js` against the public agent API **in-process**: its `fetch` is `handle()`. Its steps are streamed as SSE messages with `type: 'sim'`, paced by `pace_ms`, and are also returned in `steps`. Without SSE the page sends `pace_ms: 0` and replays the steps itself.
+**Live updates:** gateway and dashboard writes emit on `bus` (`src/util.js`). The SSE handler forwards these to the browser, and the creator and owner pages refetch, debounced. The owner page's "Ask" box calls `POST /api/demo/ask`, which runs `src/sim-agent.js` against the public agent API **in-process**: its `fetch` is `handle()`. Its steps are streamed as SSE messages with `type: 'sim'`, paced by `pace_ms`, and are also returned in `steps`. Without SSE the page sends `pace_ms: 0` and replays the steps itself. The creator page pops "+$0.05 · read" from each streamed `event` message straight away and counts the balance up on the refetch. Without SSE it pops the difference between refetches instead.
 
 **`src/blog.js`** server-renders the creator's site. `looksLikeAgent()` treats any request whose user agent lacks `Mozilla`, matches bot/automation patterns (including `HeadlessChrome`), sends an agent key, or has `?agent=1` as an agent. Agents get the preview plus a 402, or buy the read if they sent a key. Use `?human=1` to force the human view.
 
-**`src/seed.js`**: articles come from `content/articles/*.md` (frontmatter + a small Markdown subset rendered by `src/markdown.js`). On every boot, content fields are upserted by slug, and prices set in the dashboard are kept. `applyStarterPricing` runs only on first insert. Owners, agents and 30 days of traffic are seeded only into an empty DB, with a fixed PRNG seed and dates relative to now. The demo owner is hard-coded as `owners.id = 1` (`DEMO_OWNER_ID`). The dashboards have no auth.
+**`src/seed.js`**: articles come from `content/articles/*.md` (frontmatter + a small Markdown subset rendered by `src/markdown.js`). On every boot, content fields are upserted by slug, and prices set in the dashboard are kept. `applyStarterPricing` runs only on first insert. Owners, agents and 30 days of traffic are seeded only into an empty DB, with a fixed PRNG seed and dates relative to now. The demo owner is hard-coded as `owners.id = 1` (`DEMO_OWNER_ID`). It starts without a card, and Atlas has no history, so the demo opens with the sign-up and Atlas's first answer is the live one. The other owners are seeded as signed up. The dashboards have no auth.
 
-**Frontend:** plain HTML + ES modules in `public/`. The pages are deliberately barebones for the stage. `/creator` (`creator.html` + `creator.js`) has the agent KPIs, the payment feed, a chart and a pricing table whose first row edits the site defaults. `/owner` (`owner.html` + `owner.js`) has Atlas's on/off toggle, limits saved on change, the ask box with its inline receipt, and recent answers. `/` redirects to `/creator`. The owner page shows the owner's first agent only; agent creation and key rotation remain in the API but have no UI. Pages share `public/common.js`, which holds the API helper, the live feed rows, the SVG bar chart and `renderReceipt()`.
+**Frontend:** plain HTML + ES modules in `public/`. The pages are deliberately barebones for the stage. `/creator` (`creator.html` + `creator.js`) has the live balance tile, the agent KPIs, the payment feed, a chart and a pricing table whose first row edits the site defaults. `/owner` (`owner.html` + `owner.js`) has the card on file, Atlas's on/off toggle, limits saved on change, the ask box with its inline receipt, and recent answers. `/owner/signup` (`signup.html` + `signup.js`) is the three-step sign-up, and `/owner/checkout` (`checkout.html` + `checkout.js`) is the demo checkout. `/` redirects to `/creator`. The owner page shows the owner's first agent only; agent creation and key rotation remain in the API but have no UI. Pages share `public/common.js`, which holds the API helper, the live feed rows, the SVG bar chart and `renderReceipt()`.
 
 ## Design
 

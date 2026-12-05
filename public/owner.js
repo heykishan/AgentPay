@@ -1,5 +1,5 @@
 // Agent owner page: the agent's on/off switch and limits, "Ask", the answer receipt, recent answers.
-import { $, $$, api, money, esc, toCents, toDollars, toast, live, debounce, ago, renderReceipt } from '/static/common.js';
+import { $, $$, api, money, esc, toCents, toDollars, toast, live, debounce, ago, renderReceipt, cardLabel } from '/static/common.js';
 
 // The first example hits the $2.00 dataset, which Atlas's $0.50 per-item limit blocks.
 const EXAMPLES = ['Which parts of Chennai flood most often, and why?', 'Why is the coast north of Chennai port eroding?'];
@@ -59,7 +59,9 @@ function renderRuns(runs) {
 
 async function refresh() {
   const [o, runs] = await Promise.all([api('/api/owner/summary'), api('/api/owner/runs')]);
+  if (!o.owner.onboarded) return void location.replace('/owner/signup'); // the local server redirects before this
   $('#owner-name').textContent = o.owner.name;
+  $('#billing').textContent = o.owner.card ? `Paying with ${cardLabel(o.owner.card)} · usage is charged every ${money(o.billing.threshold_cents)}` : '';
   const next = o.agents.find((a) => a.id === agent?.id) || o.agents[0];
   if (!next) return;
   if (String(next.id) !== $('#controls').dataset.id) buildControls(next);
@@ -136,7 +138,7 @@ function addStep(s) {
 const soon = debounce(() => refresh().catch(console.error), 250);
 const feed = live((msg) => {
   if (msg.type === 'sim' && msg.sim_id === running) return void addStep(msg.step);
-  if (['event', 'answer', 'agent', 'changed'].includes(msg.type)) soon();
+  if (['event', 'answer', 'agent', 'owner', 'changed'].includes(msg.type)) soon();
 });
 setInterval(() => !running && refresh().catch(() => {}), 30000); // keeps "x min ago" fresh
 

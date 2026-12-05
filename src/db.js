@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS articles (
   preview_paras INTEGER
 );
 
+-- Agent owners (the paying customers). Billing columns are added by migrate() below, so older databases get them too.
 CREATE TABLE IF NOT EXISTS owners (
   id   INTEGER PRIMARY KEY,
   name TEXT NOT NULL
@@ -73,7 +74,7 @@ CREATE TABLE IF NOT EXISTS events (
   attempted    TEXT,                       -- blocked only: read | cite
   reason       TEXT,                       -- blocked: limit code. read: 'license_reused' when free re-read
   ref          INTEGER,                    -- cite only: footnote number in the answer
-  meter_status TEXT NOT NULL DEFAULT 'n/a',-- queued | sent | n/a  (Stripe Billing meter seam)
+  meter_status TEXT NOT NULL DEFAULT 'n/a',-- queued | sent | settled | n/a  (Stripe Billing meter seam)
   created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_agent_time   ON events(agent_id, created_at);
@@ -108,6 +109,26 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
 CREATE INDEX IF NOT EXISTS subpay_time ON subscription_payments(created_at);
 `;
 
+// Owner sign-up and billing. Each Stripe field is filled by the webhook handlers in src/stripe.js.
+const OWNER_COLUMNS = {
+  email: 'TEXT',
+  billing_status: "TEXT NOT NULL DEFAULT 'none'", // none (no card yet) | active (card saved, subscription running)
+  card_brand: 'TEXT',
+  card_last4: 'TEXT',
+  stripe_customer_id: 'TEXT',
+  stripe_subscription_id: 'TEXT',
+  checkout_session_id: 'TEXT', // the open Checkout Session while the owner is on the card step
+  onboarded_at: 'INTEGER', // sign-up finished
+};
+
+// Adds columns that older databases lack. Only writes when one is missing.
+function migrate() {
+  const have = new Set(db.prepare('PRAGMA table_info(owners)').all().map((c) => c.name));
+  for (const [col, type] of Object.entries(OWNER_COLUMNS)) {
+    if (!have.has(col)) db.exec(`ALTER TABLE owners ADD COLUMN ${col} ${type}`);
+  }
+}
+
 // `db` is a live binding: closeDb/openDb swap it when the serverless entry loads a newer snapshot.
 export let db = null;
 
@@ -116,6 +137,7 @@ export function openDb() {
   db = new DatabaseSync(DB_PATH);
   db.exec(`PRAGMA journal_mode = ${JOURNAL}; PRAGMA foreign_keys = ON;`);
   db.exec(SCHEMA);
+  migrate();
 }
 
 export function closeDb() {

@@ -1,26 +1,85 @@
-// Creator page: agent earnings, live payments from agents, prices for agents.
-import { $, $$, api, money, esc, toCents, toDollars, toast, live, debounce, feedRow, barChart } from '/static/common.js';
+// Creator page: the live balance, agent earnings, live payments from agents, prices for agents.
+import { $, api, money, esc, toCents, toDollars, toast, live, debounce, feedRow, barChart } from '/static/common.js';
 
 const SERIES = [
   { key: 'read_cents', label: 'Reads', color: 'var(--chart-read)' },
   { key: 'cite_cents', label: 'Citations', color: 'var(--chart-cite)' },
 ];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let creator = null;
 const seen = new Set();
 
+// ---------- balance ----------
+// The balance counts up to each new total. Each payment also pops a "+$0.05 · read" next to it: straight from the
+// live stream when there is one, otherwise from the difference between refreshes.
+let shown = null; // cents the balance counts towards
+let announced = 0; // cents already popped from the stream that a refresh hasn't caught up with yet
+
+function countTo(el, to) {
+  cancelAnimationFrame(el._raf);
+  const from = el._cents ?? to;
+  const set = (c) => {
+    el._cents = c;
+    el.textContent = money(c);
+  };
+  if (calm.matches || from === to) return set(to);
+  const t0 = performance.now();
+  const ms = Math.min(1200, 500 + Math.abs(to - from) * 8);
+  el.classList.toggle('rising', to > from);
+  const frame = (t) => {
+    const k = Math.min(1, (t - t0) / ms);
+    set(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+    if (k < 1) el._raf = requestAnimationFrame(frame);
+    else setTimeout(() => el.classList.remove('rising'), 600);
+  };
+  el._raf = requestAnimationFrame(frame);
+}
+
+let burst = null; // payments that land together (an answer's citations) share one pop
+function pop(cents, kind) {
+  const fresh = burst && performance.now() - burst.t < 300;
+  burst = fresh ? burst : { cents: 0, read: 0, cite: 0 };
+  burst.cents += cents;
+  burst.t = performance.now();
+  if (kind) burst[kind]++;
+  const n = (k, word) => (burst[k] > 1 ? `${burst[k]} ${word}s` : burst[k] ? word : '');
+  const what = [n('read', 'read'), n('cite', 'citation')].filter(Boolean).join(' + ');
+  const el = $('#pop');
+  el.textContent = `+${money(burst.cents)}${what ? ` · ${what}` : ''}`;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+}
+
+function renderBalance(b) {
+  if (shown != null && b.cents > shown) {
+    const unannounced = b.cents - shown - announced;
+    if (unannounced > 0) pop(unannounced);
+    announced = Math.max(0, announced - (b.cents - shown));
+  }
+  shown = b.cents;
+  countTo($('#balance'), b.cents);
+  $('#balance-sub').textContent = b.pending_cents ? `from AI agents · ${money(b.pending_cents)} pending` : 'from AI agents';
+}
+
 function renderKpis(s, flash) {
   const a = s.totals.agents;
-  const tiles = [
-    ['From AI agents', money(a.earned_30d), 'last 30 days'],
-    ['Earned today', money(a.earned_today), 'from agents'],
-    ['Reads · citations', `${a.reads_30d.toLocaleString()} · ${a.cites_30d.toLocaleString()}`, 'paid, last 30 days'],
-  ];
-  const el = $('#kpis');
-  const prev = $$('.kpi-value', el).map((n) => n.textContent);
-  el.innerHTML = tiles
-    .map(([label, value, sub], i) => `<div class="kpi${flash && prev[i] && prev[i] !== value ? ' flash' : ''}"><div class="kpi-label">${label}</div><div class="kpi-value num">${value}</div><div class="kpi-sub">${sub}</div></div>`)
-    .join('');
+  renderBalance(s.balance);
+  for (const [sel, value] of [
+    ['#today', money(a.earned_today)],
+    ['#counts', `${a.reads_30d.toLocaleString()} · ${a.cites_30d.toLocaleString()}`],
+  ]) {
+    const el = $(sel);
+    if (el.textContent === value) continue;
+    const tile = el.closest('.kpi');
+    if (flash && el.textContent !== '–') {
+      tile.classList.remove('flash');
+      void tile.offsetWidth;
+      tile.classList.add('flash');
+    }
+    el.textContent = value;
+  }
 }
 
 function renderFeed(events) {
@@ -117,6 +176,11 @@ $('#pricing').addEventListener('change', async (e) => {
 
 const soon = debounce(() => refresh({ flash: true }).catch(console.error), 250);
 live((msg) => {
+  const ev = msg.type === 'event' ? msg.event : null;
+  if (ev && (ev.kind === 'read' || ev.kind === 'cite') && ev.amount_cents > 0) {
+    pop(ev.amount_cents, ev.kind);
+    announced += ev.amount_cents;
+  }
   if (msg.type === 'event' || msg.type === 'answer' || msg.type === 'changed') soon();
 });
 window.addEventListener('resize', debounce(() => creator && barChart($('#chart'), creator.daily, SERIES, { height: 220 }), 150));

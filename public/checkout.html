@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout (demo) · AgentPay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<!-- Demo stand-in for Stripe Checkout (mode=subscription). It redirects to the same success and cancel URLs, and
+     "Save card" does what the checkout.session.completed webhook will do. See src/stripe.js. -->
+<main class="checkout">
+  <section class="card stack" id="co" hidden>
+    <div>
+      <p class="eyebrow">Demo checkout</p>
+      <h1>Save a card for AgentPay usage</h1>
+      <p class="sub" id="co-who"></p>
+    </div>
+    <div class="summary">
+      <div class="kv"><span>Sold by</span><span id="co-seller"></span></div>
+      <div class="kv"><span>Billing</span><span>Pay as you go, charged every <span class="num" id="co-threshold"></span></span></div>
+      <div class="kv"><span>Monthly wallet limit</span><span class="num" id="co-wallet"></span></div>
+      <div class="kv total"><span>Due today</span><span class="num">$0.00</span></div>
+    </div>
+    <fieldset class="choices">
+      <legend>Test card</legend>
+      <div id="co-cards"></div>
+    </fieldset>
+    <p class="note warn" id="co-error" role="alert" hidden></p>
+    <button class="btn primary block" id="co-save" type="button">Save card</button>
+    <a class="small center" id="co-cancel" href="/owner/signup?canceled=1">Cancel and go back</a>
+  </section>
+  <section class="card stack" id="co-expired" hidden>
+    <h1>This checkout has expired</h1>
+    <p class="sub">Go back to sign-up and add your card again.</p>
+    <a class="btn primary" href="/owner/signup">Back to sign-up</a>
+  </section>
+  <p class="small muted center">Stand-in for Stripe Checkout. Once Stripe is connected, “Add card” opens Stripe’s hosted page here instead. No card is charged.</p>
+</main>
+<script type="module" src="/static/checkout.js"></script>
+</body>
+</html>

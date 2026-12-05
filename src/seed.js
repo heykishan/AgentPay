@@ -4,7 +4,6 @@ import path from 'node:path';
 import { ROOT, one, all, run, tx, setSetting } from './db.js';
 import { parseFrontmatter } from './markdown.js';
 import { pricing, defaults } from './gateway.js';
-import { tokens, scoreItem, composeAnswer } from './sim-agent.js';
 import { DAY, now, startOfDay, newId } from './util.js';
 
 const CONTENT_DIR = path.join(ROOT, 'content', 'articles');
@@ -54,7 +53,10 @@ function mulberry32(seed) {
 
 export const DEMO_AGENT_KEY = 'ak_test_atlas_meridian_demo';
 
+// Owner 1 (Meridian Labs) starts without a card: the demo begins with its sign-up at /owner/signup.
+// The others signed up weeks ago.
 const OWNERS = ['Meridian Labs', 'Coastline Analytics', 'CivicDesk', 'Wayfarer Travel'];
+const DEMO_OWNER_EMAIL = 'billing@meridian.example';
 const AGENTS = [
   // owner, name, purpose, key, status, item, answer, month (cents)
   [1, 'Atlas', 'Research assistant', DEMO_AGENT_KEY, 'active', 50, 100, 2000],
@@ -65,39 +67,15 @@ const AGENTS = [
   [4, 'Wayfarer', 'Trip planner', 'ak_test_wayfarer_demo', 'active', 20, 40, 2000],
 ];
 
+// Seeded history counts as already billed and paid ('settled'), so the creator's pending balance starts at zero
+// and only live purchases show as pending.
 function insertEvent(e) {
   run(
     `INSERT INTO events (id, agent_id, article_id, run_id, kind, amount_cents, attempted, reason, ref, meter_status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     newId('evt'), e.agent_id, e.article_id, e.run_id ?? null, e.kind, e.amount ?? 0, e.attempted ?? null, e.reason ?? null, e.ref ?? null,
-    (e.kind === 'read' || e.kind === 'cite') && e.amount > 0 ? 'queued' : 'n/a', e.t,
+    (e.kind === 'read' || e.kind === 'cite') && e.amount > 0 ? 'settled' : 'n/a', e.t,
   );
-}
-
-// A finished run for the demo owner's agent, built the same way the simulated agent would.
-function seedRun(agent, question, t, articles) {
-  const id = newId('run');
-  const q = tokens(question);
-  const meta = (a) => ({ title: a.title, tags: a.tags.split(','), summary: a.summary });
-  const ranked = articles.map((a) => ({ a, s: scoreItem(meta(a), q) })).sort((x, y) => y.s - x.s).slice(0, 5);
-  run('INSERT INTO runs (id, agent_id, question, created_at) VALUES (?, ?, ?, ?)', id, agent.id, question, t);
-  let clock = t;
-  const tick = () => (clock += 1500 + Math.floor(Math.random() * 2500));
-  ranked.forEach(({ a }) => insertEvent({ agent_id: agent.id, article_id: a.id, run_id: id, kind: 'preview', t: tick() }));
-  const bought = [];
-  for (const { a } of ranked) {
-    if (bought.length >= 3) break;
-    const p = pricing(a);
-    if (p.read_cents > agent.cap_item_cents) {
-      insertEvent({ agent_id: agent.id, article_id: a.id, run_id: id, kind: 'blocked', amount: p.read_cents, attempted: 'read', reason: 'over_item_limit', t: tick() });
-      continue;
-    }
-    insertEvent({ agent_id: agent.id, article_id: a.id, run_id: id, kind: 'read', amount: p.read_cents, t: tick() });
-    bought.push(a);
-  }
-  const cited = bought.slice(0, 2);
-  cited.forEach((a, i) => insertEvent({ agent_id: agent.id, article_id: a.id, run_id: id, kind: 'cite', amount: pricing(a).cite_cents, ref: i + 1, t: tick() }));
-  run('UPDATE runs SET answer = ?, answered_at = ? WHERE id = ?', composeAnswer(question, cited), tick(), id);
 }
 
 // Reader subscriptions: ~18 months of signups (skewed recent), some churn, and every payment since.
@@ -141,7 +119,13 @@ export function seedIfEmpty() {
     setSetting('default_read_cents', 2);
     setSetting('default_cite_cents', 10);
     setSetting('default_preview_paras', 1);
-    OWNERS.forEach((name, i) => run('INSERT INTO owners (id, name) VALUES (?, ?)', i + 1, name));
+    run('INSERT INTO owners (id, name, email) VALUES (1, ?, ?)', OWNERS[0], DEMO_OWNER_EMAIL);
+    OWNERS.slice(1).forEach((name, i) =>
+      run(
+        "INSERT INTO owners (id, name, billing_status, card_brand, card_last4, onboarded_at) VALUES (?, ?, 'active', 'visa', '4242', ?)",
+        i + 2, name, now() - 40 * DAY,
+      ),
+    );
     for (const [owner, name, purpose, key, status, item, answer, month] of AGENTS) {
       run(
         'INSERT INTO agents (owner_id, name, purpose, api_key, status, cap_item_cents, cap_answer_cents, cap_month_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -186,12 +170,7 @@ export function seedIfEmpty() {
         );
       }
     }
-
-    // Two earlier answers from the demo owner's agent, so the receipts list isn't empty.
-    const atlas = one('SELECT * FROM agents WHERE api_key = ?', DEMO_AGENT_KEY);
-    // Kept older than the 24h read license so the first live question pays for its reads.
-    seedRun(atlas, 'How much of Chennai’s rain comes from the northeast monsoon?', now() - 30 * 60 * 60 * 1000, articles);
-    seedRun(atlas, 'Is the coastline north of Chennai port eroding?', now() - 27 * 60 * 60 * 1000, articles);
+    // Atlas has no history: Meridian Labs signs up during the demo, so its first answer is the live one.
   });
   return true;
 }

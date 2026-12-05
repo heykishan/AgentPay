@@ -3,7 +3,9 @@
 //   /            redirects to /creator
 //   /blog        the creator's research blog (agents get a 402 + preview)
 //   /creator     creator page (agent earnings, live payments, prices)
-//   /owner       agent owner page (on/off, limits, ask, answer receipts)
+//   /owner       agent owner page (on/off, limits, ask, answer receipts). Sends the owner to sign-up first.
+//   /owner/signup    sign-up: wallet limit, card (Checkout), agent setup
+//   /owner/checkout  demo stand-in for Stripe Checkout
 //   /receipt/:id answer receipt
 //   /api/...     gateway + dashboard APIs. Agent docs: /llms.txt
 import fs from 'node:fs';
@@ -13,6 +15,7 @@ import { syncArticles, seedIfEmpty, seedSubscriptionsIfEmpty } from './seed.js';
 import { createSubscription } from './subscriptions.js';
 import * as gw from './gateway.js';
 import * as dash from './dashboards.js';
+import * as signup from './signup.js';
 import { renderIndex, renderArticle, renderSubscribe, renderSubscribed } from './blog.js';
 import { runSimAgent } from './sim-agent.js';
 import { bus } from './util.js';
@@ -91,7 +94,10 @@ function requireAgent(req) {
 // ---------- pages ----------
 route('GET', '/', () => send(302, '', { Location: '/creator' }));
 route('GET', '/creator', () => serveFile('creator.html'));
-route('GET', '/owner', () => serveFile('owner.html'));
+// On Netlify /owner is served statically, and owner.js does the same redirect.
+route('GET', '/owner', () => (signup.isOnboarded() ? serveFile('owner.html') : send(302, '', { Location: '/owner/signup' })));
+route('GET', '/owner/signup', () => serveFile('signup.html'));
+route('GET', '/owner/checkout', () => serveFile('checkout.html'));
 route('GET', '/receipt/:id', () => serveFile('receipt.html'));
 route('GET', '/static/:file', (req, p) => serveFile(p.file));
 route('GET', '/blog', () => send(200, renderIndex()));
@@ -221,6 +227,17 @@ route('GET', '/api/owner/runs/:id', (req, p) => {
   const r = dash.ownerReceipt(p.id);
   return r ? json(200, r) : json(404, { error: 'not_found' });
 });
+// Sign-up. Each step returns the sign-up state, or { error, message }.
+const reply = (out) => json(out.status, out.body);
+route('GET', '/api/owner/signup', () => json(200, signup.signupState()));
+route('PUT', '/api/owner/signup/wallet', async (req) => reply(signup.saveWallet(await readJson(req.request))));
+route('POST', '/api/owner/signup/checkout', () => reply(signup.startCheckout()));
+route('PUT', '/api/owner/signup/agent', async (req) => reply(signup.saveAgent(await readJson(req.request))));
+route('POST', '/api/owner/signup/reset', () => json(200, signup.resetSignup()));
+// Demo stand-in for Stripe Checkout. Once Stripe is wired, POST /api/stripe/webhook replaces /complete.
+route('GET', '/api/demo/checkout/:id', (req, p) => reply(signup.demoCheckout(p.id)));
+route('POST', '/api/demo/checkout/:id/complete', async (req, p) => reply(signup.completeDemoCheckout(p.id, (await readJson(req.request)).card)));
+
 route('POST', '/api/owner/agents', async (req) => json(200, dash.createAgent(await readJson(req.request))));
 route('PUT', '/api/owner/agents/:id', async (req, p) => {
   const out = dash.updateAgent(Number(p.id), await readJson(req.request));

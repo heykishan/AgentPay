@@ -9,6 +9,9 @@ export const money = (c) => `$${(Number(c || 0) / 100).toFixed(2)}`;
 export const toCents = (dollars) => (dollars === '' || dollars == null ? null : Math.round(Number(dollars) * 100));
 export const toDollars = (cents) => (cents == null ? '' : (cents / 100).toFixed(2));
 
+const BRANDS = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex' };
+export const cardLabel = (card) => (card ? `${BRANDS[card.brand] || card.brand} •••• ${card.last4}` : '');
+
 export async function api(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
@@ -52,10 +55,9 @@ export function toast(msg) {
 }
 
 // Live updates. Uses the SSE stream when the server has one (local `npm start`). Where it doesn't (Netlify), it
-// polls /api/version and sends { type: 'changed' } when data changed. Shows connection state on the badge.
+// polls /api/version and sends { type: 'changed' } when data changed.
 // Returns { mode: 'connecting' | 'sse' | 'poll' } so callers can tell whether they'll get streamed messages.
 export function live(onMsg) {
-  const badge = $('.live');
   const state = { mode: 'connecting' };
   if (new URLSearchParams(location.search).has('nolive')) return state; // for headless screenshots
   const poll = () => {
@@ -64,12 +66,9 @@ export function live(onMsg) {
     const tick = async () => {
       try {
         const v = await api('/api/version');
-        badge?.classList.add('on');
         if (rev !== null && v.rev !== rev) onMsg({ type: 'changed' });
         rev = v.rev;
-      } catch {
-        badge?.classList.remove('on');
-      }
+      } catch {}
       setTimeout(tick, document.hidden ? 15000 : 2000);
     };
     tick();
@@ -78,10 +77,8 @@ export function live(onMsg) {
   const es = new EventSource('/api/stream');
   es.onopen = () => {
     state.mode = 'sse';
-    badge?.classList.add('on');
   };
   es.onerror = () => {
-    badge?.classList.remove('on');
     // CLOSED means the server answered with something other than a stream (no SSE here), not a dropped connection.
     if (es.readyState === EventSource.CLOSED && state.mode !== 'poll') poll();
   };
@@ -98,6 +95,7 @@ export const REASONS = {
   over_answer_limit: 'over per-answer limit',
   over_monthly_limit: 'over monthly limit',
   agent_paused: 'agent paused',
+  no_payment_method: 'no card on file',
 };
 
 const ICON = { preview: '◦', read: 'R', cite: 'C', blocked: '!' };

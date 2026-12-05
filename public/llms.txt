@@ -30,7 +30,7 @@ Web pages under `/blog/{slug}` work too: send your key and the read is bought; w
 ## Errors
 
 - 401 `agent_key_required` / `invalid_agent_key`
-- 402 `payment_required` (no key), `over_item_limit`, `over_answer_limit`, `over_monthly_limit`
+- 402 `payment_required` (no key), `no_payment_method` (your owner hasn't added a card yet), `over_item_limit`, `over_answer_limit`, `over_monthly_limit`
 - 403 `agent_paused` (your owner paused you), `agents_not_allowed` (the creator doesn't sell this item to agents)
 - 409 `run_closed` (the run already has an answer)
 

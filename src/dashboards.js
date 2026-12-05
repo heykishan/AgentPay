@@ -1,7 +1,7 @@
 // Read models for the creator and agent owner dashboards.
 import { one, all, run, setSetting } from './db.js';
 import { defaults, pricing, PUBLISHER, PLATFORM_FEE_CREATOR_PCT, receipt } from './gateway.js';
-import { stripeConfigured } from './stripe.js';
+import { stripeConfigured, BILLING_THRESHOLD_CENTS } from './stripe.js';
 import { subscriptionSummary, subscriptionDaily } from './subscriptions.js';
 import { bus, now, startOfDay, startOfMonth, DAY, newApiKey } from './util.js';
 
@@ -56,6 +56,14 @@ export function creatorSummary() {
      FROM events`,
     since30, today, since30, since30, since30, since30, since30, since30,
   );
+  // Everything agents have paid. "Pending" is metered but not yet charged to the owner's card (Stripe threshold
+  // invoice); invoice.paid moves it to settled. The creator page shows the whole balance, live.
+  const balance = one(
+    `SELECT COALESCE(SUM(amount_cents), 0) AS cents,
+            COALESCE(SUM(CASE WHEN meter_status IN ('queued','sent') THEN amount_cents END), 0) AS pending_cents,
+            COALESCE(SUM(CASE WHEN meter_status = 'settled' THEN amount_cents END), 0) AS settled_cents
+     FROM events WHERE ${PAID}`,
+  );
   const stats = new Map(
     all(
       `SELECT article_id,
@@ -87,6 +95,7 @@ export function creatorSummary() {
   return {
     publisher: PUBLISHER,
     defaults: d,
+    balance,
     totals: {
       all: {
         earned_30d: total30,
@@ -143,6 +152,16 @@ export function updateArticle(id, body) {
 
 // ---------- agent owner ----------
 
+// Owner fields the pages may see (no Stripe IDs).
+export const ownerPublic = (o) => ({
+  id: o.id,
+  name: o.name,
+  email: o.email,
+  billing_status: o.billing_status,
+  card: o.card_last4 ? { brand: o.card_brand, last4: o.card_last4 } : null,
+  onboarded: Boolean(o.onboarded_at),
+});
+
 const agentPublic = (a) => ({
   id: a.id, name: a.name, purpose: a.purpose, status: a.status, api_key: a.api_key,
   limits: { item_cents: a.cap_item_cents, answer_cents: a.cap_answer_cents, month_cents: a.cap_month_cents },
@@ -178,13 +197,14 @@ export function ownerSummary(ownerId = DEMO_OWNER_ID) {
     month,
   );
   return {
-    owner,
+    owner: ownerPublic(owner),
     period: { start: new Date(month).toISOString(), label: new Date(month).toLocaleString('en-US', { month: 'long', year: 'numeric' }) },
     agents,
     daily: dailySeries(14, inIds),
     top_sources: topSources,
     billing: {
       stripe_connected: stripeConfigured(),
+      threshold_cents: BILLING_THRESHOLD_CENTS,
       meter_events_queued: queued.n,
       queued_cents: queued.cents,
       note: 'Stripe is not wired in this demo. Charged reads and cites are queued for a Billing meter (see CLAUDE.md).',

@@ -12,8 +12,6 @@
 <header class="topbar"><div class="topbar-row">
   <a class="brand" href="/"><span class="brand-mark"></span>AgentPay</a>
   <nav class="switcher"><a class="on" href="/creator">Creator</a><a href="/owner">Agent owner</a><a href="/blog?human=1" target="_blank">Blog ↗</a></nav>
-  <span class="spacer"></span>
-  <span class="live"><i></i><span>Live</span></span>
 </div></header>
 
 <main class="page">
@@ -23,7 +21,15 @@
     <p class="sub">Free to people. Agents pay to read, and pay more to cite.</p>
   </div>
 
-  <section class="card kpis" id="kpis" aria-label="Agent earnings"></section>
+  <section class="card kpis" id="kpis" aria-label="Agent earnings">
+    <div class="kpi kpi-balance">
+      <div class="kpi-label">Balance</div>
+      <div class="kpi-value num"><span id="balance" aria-live="polite">–</span><span class="pop" id="pop" aria-hidden="true"></span></div>
+      <div class="kpi-sub" id="balance-sub" title="Pending: paid by agents, waiting for their owners' next card charge">from AI agents</div>
+    </div>
+    <div class="kpi"><div class="kpi-label">Earned today</div><div class="kpi-value num" id="today">–</div><div class="kpi-sub">from agents</div></div>
+    <div class="kpi"><div class="kpi-label">Reads · citations</div><div class="kpi-value num" id="counts">–</div><div class="kpi-sub">paid, last 30 days</div></div>
+  </section>
 
   <div class="cols">
     <section class="card">

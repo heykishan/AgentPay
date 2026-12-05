@@ -56,7 +56,7 @@ server.listen(PORT, () => {
   console.log(`\nAgentPay demo running at http://localhost:${PORT}`);
   console.log(`  Blog              http://localhost:${PORT}/blog`);
   console.log(`  Creator           http://localhost:${PORT}/creator`);
-  console.log(`  Agent owner       http://localhost:${PORT}/owner`);
+  console.log(`  Agent owner       http://localhost:${PORT}/owner  (sign-up first: /owner/signup, redo with ?restart)`);
   console.log(`  Agent docs        http://localhost:${PORT}/llms.txt`);
   console.log(`  Demo agent key    ${DEMO_AGENT_KEY}`);
   console.log(`  (${loaded} articles loaded${seeded ? ', demo data seeded' : ''})\n`);
