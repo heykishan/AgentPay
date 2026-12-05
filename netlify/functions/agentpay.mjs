@@ -8,8 +8,15 @@ process.env.TZ = process.env.APP_TZ || 'Asia/Kolkata';
 
 let handler;
 
+// Netlify hands each invocation a short-lived Blobs token, so a store kept across warm invocations ends up with an
+// expired one ("Failed to decode token: Token expired"). Get a fresh store for every call instead.
+const store = {
+  getWithMetadata: (...args) => getStore({ name: 'agentpay', consistency: 'strong' }).getWithMetadata(...args),
+  set: (...args) => getStore({ name: 'agentpay', consistency: 'strong' }).set(...args),
+};
+
 export default async (request) => {
-  handler ??= createServerlessHandler({ store: getStore({ name: 'agentpay', consistency: 'strong' }) });
+  handler ??= createServerlessHandler({ store });
   return handler(request);
 };
 
