@@ -1,4 +1,4 @@
-/* AgentPay product surfaces. Tokens follow design.md (Stripe-like: Inter 300, indigo CTA, navy ink, tnum money). */
+/* AgentPay product surfaces. Tokens follow the Design section of CLAUDE.md (Stripe-like: Inter 300, indigo CTA, navy ink, tnum money). */
 :root {
   --primary: #533afd;
   --primary-press: #2e2b8c;

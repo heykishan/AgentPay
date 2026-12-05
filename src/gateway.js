@@ -8,7 +8,7 @@ import { bus, newId, now, startOfMonth, fmt } from './util.js';
 
 export const LICENSE_MS = 24 * 60 * 60 * 1000; // a paid read lets the same agent re-read for 24h
 export const PUBLISHER = 'Chennai Geo Lab';
-export const PLATFORM_FEE_CREATOR_PCT = 10; // placeholder, see stripe.md
+export const PLATFORM_FEE_CREATOR_PCT = 10; // placeholder, see CLAUDE.md
 
 export function defaults() {
   return {

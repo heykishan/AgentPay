@@ -187,7 +187,7 @@ export function ownerSummary(ownerId = DEMO_OWNER_ID) {
       stripe_connected: stripeConfigured(),
       meter_events_queued: queued.n,
       queued_cents: queued.cents,
-      note: 'Stripe is not wired in this demo. Charged reads and cites are queued for a Billing meter (see stripe.md).',
+      note: 'Stripe is not wired in this demo. Charged reads and cites are queued for a Billing meter (see CLAUDE.md).',
     },
   };
 }
